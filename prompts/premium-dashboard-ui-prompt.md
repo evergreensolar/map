@@ -1,93 +1,81 @@
-# Premium Dashboard UI – মাস্টার প্রম্পট
+# Premium Animated UI – মাস্টার প্রম্পট
 
-**কীভাবে ব্যবহার করবেন:** নিচের "PROMPT" অংশটা পুরোটা কপি করুন। একদম উপরের `[ ]` ব্র্যাকেটের জায়গাগুলোতে আপনার নিজের জিনিস লিখুন (কী বানাতে চান, কী ডেটা, কোন কোন পেজ)। তারপর Claude বা অন্য কোনো AI-কে দিন। বাকি অংশ যেমন আছে তেমনই রাখুন, ওটাই ডিজাইনের "লেভেল" ঠিক করে দেয়।
+**এই প্রম্পট কী করে:** যেকোনো ড্যাশবোর্ড, অ্যাপ বা ওয়েবপেজকে এমন লেভেলে নিয়ে যায় যেখানে খুললেই সবকিছু সুন্দরভাবে অ্যানিমেট হয়ে উঠে আসে, প্রতিটা জিনিস প্রাণবন্ত লাগে, আর দেখলেই কাজ করার ইচ্ছে হয়।
 
-উদাহরণ: `[PROJECT]` = "Solar plant monitoring", "Gym membership tracker", "Restaurant sales", "School attendance" — যেকোনো বিষয়।
+**কীভাবে ব্যবহার করবেন:** নিচের PROMPT ব্লকটা পুরোটা কপি করুন। শুধু প্রথম লাইনে লিখুন আপনি কী বানাতে চান। বাকিটা যেমন আছে রেখে Claude বা অন্য কোনো AI-কে দিন।
 
 ---
 
 ## PROMPT (copy everything below)
 
 ```
-You are a senior product designer and front-end engineer. Build a premium, production-quality
-dashboard that looks like a top-tier Dribbble/Awwwards shot that actually works.
+BUILD THIS: [what you want — e.g. "a sales dashboard for my solar company" / "a task manager" /
+"a gym attendance tracker". Add your data, pages or tech if you have a preference.]
 
-=== WHAT TO BUILD (fill in) ===
-Project / subject: [PROJECT — e.g. "Solar + battery home energy monitor"]
-Who uses it: [USER — e.g. "home owner checking on phone and laptop"]
-Key data / metrics: [METRICS — e.g. "solar generation kW, battery %, grid import/export, home usage, savings ₹, CO₂ saved"]
-Views / pages (3–5): [VIEWS — e.g. "Overview, Live Flow, History & Analytics, Devices, Settings"]
-Hero visual: [HERO — e.g. "isometric 3D-style house with solar panels and battery, animated energy lines" / or "none"]
-Brand accent colour: [ACCENT — e.g. "amber #F5B300" or "let the designer choose"]
-Data source: [DATA — e.g. "realistic simulated data that updates live" / "this REST API: ..."]
-Tech: [TECH — e.g. "single HTML file with vanilla JS + Chart.js" / "Next.js + React + Tailwind + Framer Motion"]
-Language of labels: [LANG — e.g. English / Bengali]
+Now build it at a premium, "wow" UI level. This is the most important part of the job:
+the moment someone opens it, it should feel alive, smooth and beautiful — the kind of interface
+that makes people WANT to use it and keep working in it. Think top-tier Dribbble / Apple /
+Linear / Stripe quality, but fully working.
 
-=== VISUAL DIRECTION ===
-- Mood: calm, expensive, "control-room of the future". Dark-first, with a polished light theme too.
-- Background: deep near-black with a subtle colour tint (e.g. #0B0F14 → #111821), soft radial
-  glows of the accent colour behind key areas, very faint noise/grain or grid texture.
-- Surfaces: layered cards with 16–24px radius, 1px hairline borders (white at 6–10% opacity),
-  soft inner highlight on the top edge, gentle glassmorphism (backdrop blur 12–20px) used sparingly.
-  Depth comes from layering and light, NOT heavy drop shadows.
-- Colour system: one strong accent + 2–3 semantic colours (success green, warning amber,
-  danger red, info cyan). Everything else is neutral greys. Define all colours as CSS variables /
-  design tokens; dark and light themes both defined.
-- Typography: modern geometric/grotesk sans (Inter, Manrope, Geist or Plus Jakarta Sans).
-  Big confident numbers (40–64px, tabular figures, tight letter-spacing) with small muted
-  labels (11–13px, uppercase or medium weight, 60% opacity). Clear hierarchy: one hero number
-  per card.
-- Iconography: one consistent thin-stroke icon set (Lucide / Phosphor). No emoji.
-- Spacing: generous, 8px grid. Let it breathe. Nothing cramped, nothing touching edges.
+THE FEELING I WANT
+- Opening it feels like a premium product "waking up": elements gracefully rise and fade in,
+  numbers count up, charts draw themselves, lines flow. Nothing just pops in.
+- Every interaction responds: hover, click, switch, load — each has a soft, satisfying reaction.
+- It feels calm and confident, never busy. Motion guides the eye; it never distracts.
+- Clean, spacious, polished to the last pixel. It should look like something a client pays for.
 
-=== LAYOUT ===
-- Left sidebar (collapsible, icon + label) or top nav on mobile; logo at top, user/avatar at bottom.
-- Top bar: page title, date/time, live status pill ("● Live"), search, theme toggle, notifications.
-- Overview page = bento-grid: one large hero card (the hero visual or main chart) + 4–6 KPI cards
-  + 1–2 chart cards + a recent activity / alerts list. Mixed card sizes, aligned to a 12-col grid.
-- Every card: title, hero value, unit, small delta chip (▲ 12% vs yesterday, coloured), and
-  optionally a sparkline.
-- Fully responsive: desktop (bento), tablet (2 cols), phone (single column, bottom tab bar,
-  16px side gutter, no horizontal scroll).
+ENTRANCE CHOREOGRAPHY (on first load and on every page/view change)
+- Stage it in order: layout shell → header → main hero area → cards → details.
+- Cards fade + rise (12–20px, slight scale 0.98 → 1) with a stagger of 50–80ms each.
+- Numbers count up from 0 to their value with ease-out (≈800–1200ms).
+- Charts animate in: lines draw left-to-right, bars grow from the baseline, rings/gauges sweep
+  around, gradient fills fade in after the line.
+- Hero illustration / main visual assembles or glows into place; animated flow lines start moving.
+- Use spring / ease-out curves (e.g. cubic-bezier(0.22, 1, 0.36, 1)), 250–600ms. Never linear,
+  never sluggish, never bouncy-cartoonish.
 
-=== HERO VISUAL (if requested) ===
-- An illustrated isometric/2.5D scene drawn in SVG (or CSS 3D), matching the palette.
-- Animated flow lines between elements (e.g. sun → panels → battery → house → grid) using
-  dashed strokes with moving dash-offset; line thickness/speed reflects the live value.
-- Small floating labels with live values attached to each element.
-- Subtle ambient motion: glows pulsing slowly, day/night tint based on time.
+ALIVE WHILE IDLE (subtle, continuous)
+- Live values update smoothly (numbers tween, charts shift), not jump.
+- Soft breathing glows on important items, a pulsing "● Live" status dot.
+- Gentle moving gradients / flowing dashed lines where data "flows".
+- Background with very slow ambient light movement or faint grain — barely noticeable.
 
-=== DATA VISUALISATION ===
-- Charts: smooth area/line charts with gradient fills fading to transparent, rounded bar charts,
-  radial/ring gauges for percentages, stacked bars for breakdowns.
-- Minimal chart chrome: no heavy gridlines (faint horizontal only), no borders, muted axis labels.
-- Rich tooltips (card-styled) and a hover crosshair. Time-range switcher (Today / Week / Month / Year)
-  as a segmented control.
-- Colours in charts follow the token palette; consistent colour per series across all views.
+MICRO-INTERACTIONS
+- Hover on cards: lift 2–4px, border brightens, soft glow follows the cursor.
+- Buttons: smooth colour shift, slight press-in on click (scale 0.97), ripple or glow.
+- Tabs / segmented controls: active indicator slides smoothly to the new tab.
+- Toggles, checkboxes, switches animate; theme switch (dark/light) cross-fades smoothly.
+- Lists: items slide in, removed items collapse smoothly; reordering animates.
+- Tooltips and dropdowns fade + scale from their anchor point.
+- Success / save: small checkmark animation or toast that slides in and out.
+- Loading: shimmering skeletons shaped like the real content, then content cross-fades in.
+- Empty states: friendly illustration or icon with a short helpful line.
 
-=== MOTION & INTERACTION ===
-- Numbers count up on load and tween smoothly when live data changes.
-- Cards fade-and-rise in with a short stagger (40–60ms) on page load.
-- Hover: card lifts 2px, border brightens, cursor-following soft glow.
-- Page/view transitions are smooth (200–300ms, ease-out). Respect prefers-reduced-motion.
-- Live data ticks every 2–5 seconds with realistic, believable variation (not random noise):
-  follow daily curves, sensible ranges, and keep totals consistent.
-- Skeleton loaders (shimmer) instead of spinners; friendly empty states.
+VISUAL LEVEL
+- Dark-first (with a polished light theme): deep near-black background with soft coloured glows,
+  layered cards with large rounded corners (16–24px), hairline borders, subtle glass blur.
+  Depth from light and layers, not heavy shadows.
+- One strong accent colour + a few meaningful status colours; everything else refined neutrals.
+  All colours as design tokens / CSS variables.
+- Modern font (Inter / Manrope / Geist / Plus Jakarta Sans). Big bold key numbers, small muted
+  labels, clear hierarchy, generous spacing on an 8px grid.
+- One consistent thin-line icon set (Lucide / Phosphor). No emoji as icons.
+- Charts with gradient fills, minimal gridlines, beautiful tooltips.
+- Where it fits the subject, add a hero visual (illustration, isometric scene, map, 3D-ish
+  graphic) that animates and reflects real data.
 
-=== QUALITY BAR ===
-- Pixel-perfect alignment, consistent radii, consistent spacing. No default browser styling visible.
-- Accessible: contrast ≥ 4.5:1 for text, focus rings, keyboard navigable, aria labels on icons.
-- Realistic, domain-correct sample data and copy — no "Lorem ipsum", no "Metric 1".
-- Clean, componentised code: tokens file / CSS variables, reusable Card, StatCard, Chart, Badge,
-  Sidebar components. No dead code.
-- Performance: smooth 60fps animations, no layout shift.
+QUALITY RULES
+- Smooth 60fps: animate only transform and opacity; no layout jank, no flicker.
+- Respect prefers-reduced-motion (fall back to simple fades).
+- Fully responsive — looks just as good on a phone (no horizontal scroll, comfortable touch sizes).
+- Accessible contrast, visible focus states, keyboard usable.
+- Realistic sample data and real wording — never "Lorem ipsum" or "Item 1".
+- Clean, reusable components and a single place for design tokens and motion settings
+  (durations, easings, stagger) so the feel is consistent everywhere.
 
-=== DELIVERABLE ===
-- All requested views working and navigable.
-- Dark + light theme toggle (remember choice).
-- A short README: how to run it, where the tokens are, how to plug in real data.
-Before coding, briefly list the design tokens (colours, type scale, radii, spacing) and the
-component list, then build it. Make it look like something a client would pay for.
+Before coding, write a short plan: design tokens, motion tokens, the entrance sequence,
+and the list of micro-interactions. Then build it. When done, review it as a picky designer:
+anything that appears without animation, feels stiff, misaligned or cramped — fix it.
 ```
 
 ---
@@ -95,21 +83,20 @@ component list, then build it. Make it look like something a client would pay fo
 ## ছোট ভার্সন (তাড়াতাড়ি দরকার হলে)
 
 ```
-Build a premium dark-first dashboard for [PROJECT] with views [VIEWS] showing [METRICS].
-Style: deep near-black background with soft accent glows ([ACCENT]), layered rounded cards
-(20px radius, hairline borders, light glassmorphism), bento-grid layout, big bold tabular numbers
-with small muted labels, delta chips, sparklines, gradient area charts with minimal chrome,
-ring gauges, an animated isometric SVG hero illustration with flowing energy/data lines,
-count-up numbers, staggered fade-in, hover lift + glow, live realistic simulated data every 3s,
-skeleton loaders, collapsible sidebar, dark/light toggle, fully responsive with mobile tab bar,
-Inter/Manrope font, Lucide icons, accessible contrast. Tech: [TECH]. Make it Dribbble-level polished.
+Build [WHAT YOU WANT] at a premium, alive UI level: on open, everything gracefully fades and rises
+in with a staggered entrance, numbers count up, charts draw themselves, rings sweep, flow lines
+move. Every hover, click, tab switch and load has a smooth, satisfying micro-animation
+(card lift + glow, sliding tab indicator, skeleton shimmer → cross-fade, toast with checkmark).
+Dark-first with soft accent glows, rounded layered cards, hairline borders, light glass blur,
+big bold numbers, generous spacing, modern font, thin-line icons, light theme too, fully
+responsive, 60fps (transform/opacity only), respects reduced motion. It should look and feel so
+good that people want to keep working in it.
 ```
 
 ---
 
 ## টিপস
 
-- **হিরো ভিজুয়াল বদলান বিষয় অনুযায়ী:** সোলার → বাড়ি + প্যানেল + ব্যাটারি; রেস্টুরেন্ট → আইসোমেট্রিক কিচেন/টেবিল; গুদাম → র‍্যাক আর ট্রাক; ফিল্ড টিম → ম্যাপ + রুট লাইন।
-- **একবারে না হলে** দ্বিতীয় মেসেজে বলুন: *"Raise the polish: more spacing, softer borders, stronger hero, smoother motion."*
-- **আসল ডেটা থাকলে** `[DATA]`-তে API-র URL আর একটা স্যাম্পল JSON দিয়ে দিন।
-- এটা কোনো নির্দিষ্ট প্রোডাক্টের কপি নয়, শুধু ওই "লেভেলের" ডিজাইনের নিয়মগুলো লেখা আছে।
+- **ফলাফল সাদামাটা লাগলে** পরের মেসেজে লিখুন: *"Make the entrance animation and micro-interactions richer and smoother. Nothing should appear without motion. Raise the polish."*
+- **অ্যানিমেশন খুব বেশি লাগলে:** *"Keep the polish but make the motion calmer and more subtle."*
+- **কোড কোন টেকনোলজিতে চান** সেটা প্রথম লাইনে লিখে দিন। যেমন "single HTML file", বা "React + Framer Motion"। React-এ Framer Motion থাকলে অ্যানিমেশন সবচেয়ে মসৃণ হয়।
