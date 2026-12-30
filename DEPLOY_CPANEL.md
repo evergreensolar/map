@@ -153,3 +153,7 @@ Route planner, Today board, Weekly planner and Area summary tabs were removed (c
 - If our own 5-minute readings do not cover a day (before install, missed hours, morning of the install day), the chart fills the gaps from the company's own history: **PVblink** `/plant/s/production/detail/{plant}/{logger}/day` (AC power every 5 min), **Growatt** inverter data (all fields). Cached 10 min for today, 24 h for past days.
 - Chart now uses a real time axis (gaps stay gaps) and one axis per unit (kW, V, A, °C …), like the vendor portals.
 - Growatt: the cached plant-list power is no longer used after 17:30 (it caused a false 2 kW after sunset).
+
+## Device page – dashboard layout
+- Left: status, System output today (bar = % of best day), last 30 days, today's running hours, checks. Centre: simple daylight 3D house (or 2D) with a strip of lifetime / size / best day / CO₂. Below: Generation chart card, then Latest values.
+- Day chart shows only the generation window (first to last reading with power, ±30 min).

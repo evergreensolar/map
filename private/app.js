@@ -204,15 +204,28 @@ async function dev(id,prev){const r=await api('/api/rms/devices/'+id+'/history')
  const peers=days.map((x,i)=>x.peer_median&&d.kw?`<circle cx="${(pad+i*bw+bw/2).toFixed(1)}" cy="${(H-pad-(x.peer_median*d.kw)/mx*(H-pad-8)).toFixed(1)}" r="2.6" style="fill:var(--ink)"><title>Nearby median: ${(x.peer_median*d.kw).toFixed(1)} kWh</title></circle>`:'').join('');
  const ax=[0,.5,1].map(f=>`<text x="2" y="${(H-pad-f*(H-pad-8)+4).toFixed(1)}" font-size="9" fill="#7f9aa3" font-family="JetBrains Mono,monospace">${Math.round(mx*f)}</text><line x1="${pad}" x2="${W}" y1="${(H-pad-f*(H-pad-8)).toFixed(1)}" y2="${(H-pad-f*(H-pad-8)).toFixed(1)}" stroke="rgba(56,240,200,.08)"/>`).join('');
  const lbl=days.length?`<text x="${pad}" y="${H-8}" font-size="9" fill="#7f9aa3" font-family="JetBrains Mono,monospace">${days[0].day.slice(5)}</text><text x="${W-4}" y="${H-8}" text-anchor="end" font-size="9" fill="#7f9aa3" font-family="JetBrains Mono,monospace">${days[days.length-1].day.slice(5)}</text>`:'';
- $('dBody').innerHTML=`<div class="dtop"><div class="dscene">${devFlow(d)}</div><div class="dside"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill p-${st}">${label}</span>${d.no_alerts?'<span class="tag">Out of warranty</span>':''}${d.project_ext_id?`<span class="tag">${d.project_ext_id}</span>`:'<span class="tag warn">Not linked</span>'}
-  ${d.phone?`<a class="mini" style="text-decoration:none" href="tel:${d.phone}">📞 ${d.phone}</a><a class="mini" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/91${String(d.phone).slice(-10)}">WhatsApp</a>`:''}</div>
- <div class="kv"><div><b>${f2(d.kw,2)}</b><span>System kW</span></div><div><b>${f2(d.last_power_kw,2)}</b><span>Now kW</span></div><div><b>${f2(d.today_kwh)}</b><span>Today kWh</span></div>
-  <div><b>${avg?avg.toFixed(1):'–'}</b><span>Avg kWh/day</span></div><div><b>${best?best.toFixed(1):'–'}</b><span>Best day</span></div><div><b>${month?Math.round(month):'–'}</b><span>Last 30 days</span></div></div>
- ${(r.flags||[]).length?`<h4>Suspicious – please check</h4>${r.flags.map(f=>`<div><span class="flag ${f.lvl}">${esc(f.t)}</span></div>`).join('')}`:'<h4>Checks</h4><p class="small">Nothing suspicious in the latest data ✓</p>'}
- ${(()=>{const t=days[days.length-1];return t&&(t.peak_kw||t.first_power_at)?`<p class="small">Today: peak <b>${f2(t.peak_kw,2)} kW</b>${t.peak_at?' at '+t.peak_at:''} · running ${t.first_power_at||'–'} → ${t.last_power_at||'–'}${t.temp_max!=null?' · max temp '+f2(t.temp_max)+' °C':''}${t.grid_v_min!=null?' · grid '+f2(t.grid_v_min)+'–'+f2(t.grid_v_max)+' V':''}</p>`:'';})()}
- </div></div>
- ${devValues(d)}
- <h4>Generation</h4><div id="dCharts"></div>
+ const t0=days[days.length-1]||{},tk=+d.today_kwh||0,pct=best?Math.min(100,Math.round(tk/best*100)):0,life=+d.total_kwh||0;
+ const flags=(r.flags||[]).length?r.flags.map(f=>`<div class="flag ${f.lvl}">${esc(f.t)}</div>`).join(''):'<div class="small" style="color:var(--neon)">✓ Nothing suspicious in the latest data</div>';
+ $('dBody').innerHTML=`<div class="dgrid"><aside class="dleft">
+  <div class="dpills"><span class="pill p-${st}">${label}</span>${d.no_alerts?'<span class="tag">Out of warranty</span>':''}${d.project_ext_id?`<span class="tag">${d.project_ext_id}</span>`:'<span class="tag warn">Not linked</span>'}
+   ${d.phone?`<a class="mini" style="text-decoration:none" href="tel:${d.phone}">📞 ${d.phone}</a><a class="mini" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/91${String(d.phone).slice(-10)}">WhatsApp</a>`:''}</div>
+  <div class="sc hero"><div class="schd">System output</div><div class="big">${f2(tk,2)}<small>kWh today</small></div>
+   <div class="bar"><i style="width:${pct}%"></i></div><div class="barl"><span>${pct}% of best day</span><span>best ${best?best.toFixed(1):'–'} kWh</span></div>
+   <div class="two"><div><b>${f2(d.last_power_kw,2)}</b><span>kW now</span></div><div><b>${t0.peak_kw!=null?f2(t0.peak_kw,2):'–'}</b><span>kW peak${t0.peak_at?' · '+t0.peak_at:''}</span></div></div></div>
+  <div class="sc"><div class="schd">Last 30 days</div><div class="three"><div><b>${month?Math.round(month):'–'}</b><span>kWh total</span></div><div><b>${avg?avg.toFixed(1):'–'}</b><span>kWh / day</span></div><div><b>${avg&&d.kw?(avg/d.kw).toFixed(2):'–'}</b><span>kWh per kW</span></div></div></div>
+  <div class="sc"><div class="schd">Today</div><div class="rows">
+   ${t0.first_power_at?`<div><span>Running</span><b>${t0.first_power_at} → ${t0.last_power_at||'now'}</b></div>`:''}
+   ${t0.temp_max!=null?`<div><span>Max inverter temp</span><b>${f2(t0.temp_max)} °C</b></div>`:''}
+   ${t0.grid_v_min!=null?`<div><span>Grid voltage</span><b>${f2(t0.grid_v_min)}–${f2(t0.grid_v_max)} V</b></div>`:''}
+   <div><span>Last reading</span><b>${d.last_fetch?new Date(d.last_fetch).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'–'}</b></div></div></div>
+  <div class="sc"><div class="schd">${(r.flags||[]).length?'Please check':'Checks'}</div>${flags}</div>
+ </aside><main class="dmain"><div class="dscene">${devFlow(d)}</div>
+  <div class="dstrip"><div><i>☀</i><span>Lifetime generation</span><b>${life>=1000?f2(life/1000,2)+' <small>MWh</small>':f2(life,1)+' <small>kWh</small>'}</b></div>
+   <div><i>⚡</i><span>System size</span><b>${f2(d.kw,2)} <small>kWp</small></b></div>
+   <div><i>🏆</i><span>Best day (30 d)</span><b>${best?best.toFixed(1):'–'} <small>kWh</small></b></div>
+   <div><i>🌱</i><span>CO₂ avoided ≈</span><b>${life?f2(life*0.82/1000,2):'–'} <small>t</small></b></div></div></main></div>
+ <div class="dcard"><div class="dcardh">Generation</div><div id="dCharts"></div></div>
+ <div class="dcard">${devValues(d)}</div>
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="mini" onclick="rOne(${d.id},this)">↻ Refresh now</button><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=7">⬇ 5-min data (7 days)</a><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=90">⬇ 90 days</a><button class="mini" onclick="rTest(${d.id})">Test now (raw reply)</button>${['admin','manager'].includes(ME.role)?`<button class="mini" onclick="rEdit(${d.id},'${d.project_ext_id||''}')">Link to project</button><button class="mini" onclick="warranty('${d.serial}',${!d.no_alerts}).then(()=>dev(${d.id}))">${d.no_alerts?'Alerts on':'Warranty off'}</button>`:''}</div>
  ${(r.months||[]).length?`<h4>Monthly & yearly generation</h4><div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><table class="pp">${r.months.map(m=>`<tr><td>${m.month}</td><td><b>${f2(m.kwh,0)} kWh</b></td><td class="sub">${m.days} days</td></tr>`).join('')}</table><table class="pp">${(r.years||[]).map(y=>`<tr><td>${y.year}</td><td><b>${f2(y.kwh/1000,2)} MWh</b></td></tr>`).join('')}</table></div>`:''}
  ${(()=>{const sec=[['Live data (latest)',d.raw_live],['Plant list row',d.raw_plant],['Plant detail',d.raw_detail]].map(([t,v])=>{let o=null;try{o=v?JSON.parse(v):null;}catch(_){}if(!o||typeof o!=='object')return'';const k=Object.keys(o);
@@ -311,12 +324,12 @@ function devFlow2D(d){const p=+d.last_power_kw||0,on=p>0;let raw={};try{raw=JSON
  const ico={pv:'<path d="M4 9h16l-2 7H6z M9 9l-1 7 M15 9l1 7 M5 12.5h14 M12 16v4 M8 20h8" />',inv:'<rect x="4" y="5" width="16" height="13" rx="2"/><path d="M8 13c1.2-2 2.8-2 4 0s2.8 2 4 0"/>',home:'<path d="M4 11l8-6 8 6v8H4z"/><path d="M12 10l-2 4h4l-2 4"/>',grid:'<path d="M12 3l-5 18 M12 3l5 18 M6 8h12 M7.5 13h9 M4 8l2 0 M18 8h2"/>'};
  const node=(cls,ic,val,unit,sub)=>`<div class="fn ${cls}"><svg viewBox="0 0 24 24">${ico[ic]}</svg>${val!=null?`<b>${val}</b><span>${unit}</span>`:''}${sub?`<small>${sub}</small>`:''}</div>`;
  return `<div class="flow2"><div class="f2grid">
-  <div class="f2pv">${node('pv'+(on?' on':''),'pv',f2(p,2),'kW','Solar now · today '+f2(d.today_kwh)+' kWh')}</div>
-  <div class="f2load">${node('q','home','?','kW','Home load – no CT<br>বাড়িতে কত চলছে জানা নেই')}</div>
-  <div class="f2inv">${node('inv','inv',null,'','Inverter · '+rState(d)[1])}</div>
-  <div class="f2grd">${node(meter?'gr':'q','grid',meter?f2(exp,2):'?','kW',meter?'Export to grid (meter)':(on?'To grid – গ্রিডে যাচ্ছে, কত জানা নেই':'From grid – গ্রিড থেকে আসছে, কত জানা নেই'))}</div>
+  <div class="f2pv">${node('pv'+(on?' on':''),'pv',f2(p,2),'kW','Photovoltaic')}</div>
+  <div class="f2load">${node('q','home','--','kW','Load')}</div>
+  <div class="f2inv">${node('inv','inv',null,'','Inverter<br>'+rState(d)[1])}</div>
+  <div class="f2grd">${node(meter?'gr':'q','grid',meter?f2(exp,2):'--','kW','Grid export')}</div>
   <svg class="f2lines" viewBox="0 0 600 340" preserveAspectRatio="none"><path d="M300 110 V170" class="fl ${on?'on':''}"/><path d="M245 225 H140" class="fl q"/><path d="M355 225 H460" class="fl q ${on?'':'rev'}"/></svg>
- </div><div class="f2note">No CT / meter on this system – home load and grid kW are not known (?). Solar power and daily generation are measured by the inverter.</div></div>`;}
+ </div></div>`;}
 // ---------- Charts: Day (5-min lines with tick boxes) / Month / Year / Total ----------
 const SLAB={power_kw:'AC power (kW)',activePower:'AC power (kW)',apparentPower:'Apparent power (kVA)',reactivePower:'Reactive power (kvar)',gridPower:'Grid power (kW)',today_kwh:'Today (kWh)',powerGenerationForTheDay:'Today (kWh)',
  pv1Voltage:'MPPT1 voltage (V)',pv1Amp:'MPPT1 current (A)',pv1Power:'MPPT1 power (kW)',pv2Voltage:'MPPT2 voltage (V)',pv2Amp:'MPPT2 current (A)',pv2Power:'MPPT2 power (kW)',pv3Voltage:'MPPT3 voltage (V)',pv3Amp:'MPPT3 current (A)',pv3Power:'MPPT3 power (kW)',
@@ -356,8 +369,10 @@ const niceMax=v=>{if(!(v>0))return 1;const e=Math.pow(10,Math.floor(Math.log10(v
 const fmtAx=v=>Math.abs(v)>=1000?(v/1000).toFixed(1).replace(/\.0$/,'')+'k':Math.abs(v)>=10?String(Math.round(v)):String(+v.toFixed(2));
 const chartW=()=>Math.max(320,Math.round(($('dCharts')?.clientWidth||700)-22));
 // Day chart drawn at real pixel size (thin lines, small labels), real time axis, one scale per unit (kW, V, A, °C …)
+// keep only the generation window: first reading with power > 0 to the last one, plus 30 min each side (night readings are not useful)
+function dcTrim(P){const on=P.filter(p=>(p.power_kw||0)>0.005).map(p=>tMin(p.t));if(!on.length)return P;const a=Math.min(...on)-30,b=Math.max(...on)+30;return P.filter(p=>{const m=tMin(p.t);return m>=a&&m<=b;});}
 function dcLine(P,sel){const W=chartW(),H=W<600?220:280,units=[...new Set(sel.map(sUnit))],nl=Math.ceil(units.length/2),nr=Math.floor(units.length/2);
- const x0=14+nl*38,x1=W-14-nr*38,y0=22,h=H-y0-30;const ts=P.map(p=>tMin(p.t));const lo=Math.min(5*60,...ts),hi=Math.max(19*60,...ts),X=m=>x0+(m-lo)/((hi-lo)||1)*(x1-x0);
+ const x0=14+nl*38,x1=W-14-nr*38,y0=22,h=H-y0-30;P=dcTrim(P);const ts=P.map(p=>tMin(p.t));const lo=Math.floor(Math.min(...ts)/30)*30,hi=Math.max(lo+60,Math.ceil(Math.max(...ts)/30)*30),X=m=>x0+(m-lo)/((hi-lo)||1)*(x1-x0);
  const sc={};units.forEach(u=>{const v=[];sel.filter(k=>sUnit(k)===u).forEach(k=>P.forEach(p=>typeof p[k]==='number'&&v.push(p[k])));const mn=Math.min(0,...v);sc[u]={mn,mx:niceMax(Math.max(...v)-mn)+mn};});
  const Y=(u,x)=>y0+h-(x-sc[u].mn)/((sc[u].mx-sc[u].mn)||1)*h;
  const defs=`<defs>${sel.slice(0,1).map(()=>`<linearGradient id="dcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${SCOL[0]}" stop-opacity=".28"/><stop offset="1" stop-color="${SCOL[0]}" stop-opacity="0"/></linearGradient>`).join('')}</defs>`;
@@ -376,7 +391,7 @@ function dcBars(rows,unit){if(!rows.length)return '<p class="small">No data yet.
 
 // Hover box inside the chart: time, power at that moment, generated until then, and every ticked value
 function dcHover(D){const box=$('dcPlot'),svg=box&&box.querySelector('svg');if(!svg)return;const tip=document.createElement('div');tip.className='dctip';box.appendChild(tip);
- const lo=+svg.dataset.lo,hi=+svg.dataset.hi,x0=+svg.dataset.x0,x1=+svg.dataset.x1,W=+svg.dataset.w,ts=D.points.map(p=>tMin(p.t));
+ const lo=+svg.dataset.lo,hi=+svg.dataset.hi,x0=+svg.dataset.x0,x1=+svg.dataset.x1,W=+svg.dataset.w;D={...D,points:dcTrim(D.points)};const ts=D.points.map(p=>tMin(p.t));
  const move=e=>{const r=svg.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX),x=(cx-r.left)/r.width*W,m=lo+(x-x0)/(x1-x0)*(hi-lo);let i=0,best=1e9;ts.forEach((t,k)=>{if(!DC.sel.some(q=>typeof D.points[k][q]==='number'))return;const dd=Math.abs(t-m);if(dd<best){best=dd;i=k;}});
   const pt=D.points[i];if(!pt||best>30){tip.style.display='none';return;}const X=x0+(ts[i]-lo)/(hi-lo)*(x1-x0),ln=svg.querySelector('#dcCur');if(ln){ln.setAttribute('x1',X);ln.setAttribute('x2',X);ln.style.display='';}const dg=svg.querySelector('#dcDots');if(dg){dg.innerHTML=DC.sel.map((k,j)=>{const pth=svg.querySelector(`path[data-k="${k}"]`);if(!pth||typeof pt[k]!=='number')return'';const xs=pth.getAttribute('d').match(/-?[\d.]+,-?[\d.]+/g)||[];let by=null,bd=1e9;xs.forEach(q=>{const [a,c]=q.split(',').map(Number);const dd=Math.abs(a-X);if(dd<bd){bd=dd;by=c;}});return by==null?'':`<circle cx="${X}" cy="${by}" r="4" fill="${SCOL[j%SCOL.length]}" stroke="var(--card)" stroke-width="2"/>`;}).join('');}
   tip.innerHTML=`<div class="tt">${pt.t}</div><div><span>Power at this time</span><b>${f2(pt.power_kw,2)} kW</b></div><div><span>Generated until then</span><b>${pt._kwh!=null?f2(pt._kwh,2)+' kWh':'–'}</b></div>`+
@@ -385,8 +400,7 @@ function dcHover(D){const box=$('dcPlot'),svg=box&&box.querySelector('svg');if(!
  svg.addEventListener('mousemove',move);svg.addEventListener('touchmove',move,{passive:true});svg.addEventListener('mouseleave',()=>{tip.style.display='none';const dg=svg.querySelector('#dcDots');if(dg)dg.innerHTML='';const ln=svg.querySelector('#dcCur');if(ln)ln.style.display='none';});}
 // ---------- Energy flow: realistic 3D scene (three.js) with a 2D fallback ----------
 const F3MODE=()=>{try{return localStorage.getItem('ef_flow')||'3d';}catch(e){return '3d';}};
-function devFlow(d){const m=F3MODE();return `<div class="flowwrap"><div class="flow3d" id="flow3d" style="display:${m==='3d'?'':'none'}"><div class="flowbar"><button class="mini" title="Show the scene at noon / at the real time" onclick="flowTime()">${F3T()==='day'?'🕒 Real time':'☀ Daylight view'}</button><button class="mini on">3D</button><button class="mini" onclick="flowMode('2d')">2D</button></div><div class="vig"></div><div id="f3labels"></div>
- <div class="f3note"><span style="color:#7ffcf0">●</span> ${+d.last_power_kw>0?'Solar '+f2(d.last_power_kw,2)+' kW (measured by inverter)':'No solar power now – house runs from grid'} &nbsp; <span style="color:#ffc34d">●</span> Not measured – no CT / meter (home load, grid)<br>${+d.last_power_kw>0?'সোলার থেকে যা তৈরি হচ্ছে, আগে বাড়িতে লাগছে, বাকিটা গ্রিডে যাচ্ছে।':'এখন সোলার বন্ধ – বাড়ির লাইট-ফ্যান গ্রিড থেকে চলছে।'} বাড়িতে কত kW চলছে আর গ্রিডে কত যাচ্ছে / আসছে, CT মিটার না থাকায় জানা যাচ্ছে না (?)। · Drag to rotate, scroll to zoom.</div></div>
+function devFlow(d){const m=F3MODE();return `<div class="flowwrap"><div class="flow3d" id="flow3d" style="display:${m==='3d'?'':'none'}"><div class="flowbar"><button class="mini on">3D</button><button class="mini" onclick="flowMode('2d')">2D</button></div><div class="vig"></div><div id="f3labels"></div></div>
  <div id="flow2d" style="display:${m==='3d'?'none':''};position:relative"><div class="flowbar"><button class="mini" onclick="flowMode('3d')">3D</button><button class="mini on">2D</button></div>${devFlow2D(d)}</div></div>`;}
 let F3=null,F3DEV=null;
 const F3T=()=>{try{return localStorage.getItem('ef_flowt')||'now';}catch(e){return 'now';}};
@@ -399,7 +413,7 @@ async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)retur
  if(!$('flow3d')||F3DEV!==d)return;
  const W=host.clientWidth||800,H=host.clientHeight||480,power=+d.last_power_kw||0,on=power>0;let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}
  const exp=parseFloat(raw.actualExportPower),hasMeter=isFinite(exp)&&exp>0; // only sites with a meter / CT send export
- const t=new Date(Date.now()+5.5*36e5),dayView=F3T()==='day',hr=dayView?12.5:t.getUTCHours()+t.getUTCMinutes()/60,elev=65*Math.sin(Math.PI*(hr-6)/12),night=elev<-2,dusk=!night&&elev<12;
+ const t=new Date(Date.now()+5.5*36e5),dayView=true,hr=dayView?12.5:t.getUTCHours()+t.getUTCMinutes()/60,elev=65*Math.sin(Math.PI*(hr-6)/12),night=elev<-2,dusk=!night&&elev<12;
  host.classList.toggle('day',!night);
  const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.setSize(W,H);renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=night?0.9:1.05;
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;host.insertBefore(renderer.domElement,host.firstChild);
@@ -409,7 +423,7 @@ async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)retur
  const [c1,c2]=night?['#0c1626','#22324c']:dusk?['#f2d4b8','#fbefe4']:['#cfe0ee','#f6f9fb'];gr.addColorStop(0,c1);gr.addColorStop(1,c2);bgc.fillStyle=gr;bgc.fillRect(0,0,2,256);
  const bgt=new T.CanvasTexture(bg);bgt.colorSpace=T.SRGBColorSpace;scene.background=bgt;scene.fog=new T.Fog(night?0x22324c:dusk?0xfbefe4:0xf2f6f9,30,70);
  const cam=new T.PerspectiveCamera(32,W/H,0.1,500);cam.position.set(13,9.5,17);
- const ctl=new OC(cam,renderer.domElement);ctl.target.set(0,2.2,0);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=0.25;ctl.minDistance=12;ctl.maxDistance=34;ctl.maxPolarAngle=1.38;ctl.enablePan=false;
+ const ctl=new OC(cam,renderer.domElement);ctl.target.set(0,2.2,0);ctl.enableDamping=true;ctl.autoRotate=false;ctl.autoRotateSpeed=0.25;ctl.minDistance=12;ctl.maxDistance=34;ctl.maxPolarAngle=1.38;ctl.enablePan=false;
  scene.add(new T.HemisphereLight(night?0x6f86b0:0xffffff,night?0x1a2230:0xd8d2c6,night?0.9:1.25));
  const sunDir=new T.Vector3(night?-6:8*Math.cos((hr-6)/12*Math.PI)-2,night?14:Math.max(5,16*Math.sin((hr-6)/12*Math.PI)),9);
  const dl=new T.DirectionalLight(night?0xa9c4ff:dusk?0xffc89a:0xfff7ea,night?0.8:2.2);dl.position.copy(sunDir);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);
@@ -458,15 +472,15 @@ async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)retur
  const homeC=tube([[1.85,1.3,HD/2+0.16],[0.6,1.0,HD/2+0.16],[-1.4,1.0,HD/2+0.16],[-3.6,1.0,HD/2+0.16],[-4.0,1.3,HD/2+0.05]],0x111111,0.025);
  // particles: cyan = solar (measured), amber = not measured (home load, grid)
  const mk=(curve,n,sp,col,rev,size=0.06)=>{const im=new T.InstancedMesh(new T.SphereGeometry(size,10,10),new T.MeshBasicMaterial({color:col}),Math.max(1,n));im.count=n;scene.add(im);return{curve,n,sp,rev,im,off:[...Array(n)].map((_,i)=>i/Math.max(1,n))};};
- const flows=[];if(on){flows.push(mk(dc,Math.round(Math.min(40,8+power*6)),0.08+Math.min(power,8)*0.02,0x14e0c0,false,0.07));flows.push(mk(acC,6,0.25,0x14e0c0,false,0.07));}
- flows.push(mk(homeC,12,0.1,0xf5a623,false));flows.push(mk(gridC,on?18:14,on?0.08:0.06,0xf5a623,!on));
+ const flows=[];if(false){flows.push(mk(dc,Math.round(Math.min(40,8+power*6)),0.08+Math.min(power,8)*0.02,0x14e0c0,false,0.07));flows.push(mk(acC,6,0.25,0x14e0c0,false,0.07));}
+ 
  const pl=new T.PointLight(0xffd27a,night?3:0,8,1.8);pl.position.set(-2,2,1);scene.add(pl);
  // labels (frosted cards) that follow 3D points
- const L=$('f3labels');const gridTxt=hasMeter?`<b>${f2(exp,2)} kW →</b>`:(on?`<b>? kW →</b>`:`<b>← ? kW</b>`);
- const lab=[[new T.Vector3(startX+nPan*0.7,ridgeY+0.9,1.4),`Photovoltaic<b>${f2(power,2)} kW</b><small>Today ${f2(d.today_kwh)} kWh · আজ ${f2(d.today_kwh)} kWh</small>`,''],
+ const L=$('f3labels');
+ const lab=[[new T.Vector3(startX+nPan*0.7,ridgeY+0.9,1.4),`Photovoltaic<b>${f2(power,2)} kW</b>`,''],
   [new T.Vector3(1.2,2.5,HD/2+0.3),`Inverter<small>${rState(d)[1]}</small>`,''],
-  [new T.Vector3(-2.8,3.0,HD/2+0.4),`Load<b>? kW</b><small>No CT – বাড়িতে কত চলছে জানা নেই</small>`,'q'],
-  [new T.Vector3(9.5,7.9,-1.5),`${hasMeter?'Grid export':on?'To grid':'From grid'}${gridTxt}<small>${hasMeter?'measured by meter':on?'গ্রিডে যাচ্ছে – কত, জানা নেই':'গ্রিড থেকে আসছে – কত, জানা নেই'}</small>`,hasMeter?'':'q']];
+  [new T.Vector3(-2.8,3.0,HD/2+0.4),`Load<b>-- kW</b>`,''],
+  [new T.Vector3(9.5,7.9,-1.5),`Grid export<b>${hasMeter?f2(exp,2):'--'} kW</b>`,'']];
  L.innerHTML=lab.map((x,i)=>`<div class="f3l ${x[2]}" id="f3l${i}">${x[1]}</div>`).join('');
  const v=new T.Vector3(),dummy=new T.Object3D();let last=performance.now();
  const loop=now=>{if(!F3||F3.stop)return;const dt=Math.max(0,Math.min(0.05,(now-last)/1000));last=now;ctl.update();
