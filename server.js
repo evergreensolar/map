@@ -305,8 +305,9 @@ app.get('/api/rms/devices/:id/series',auth(),W(async(req,res)=>{const d=await on
   else{try{const l=await C.dayHistory(d,day);const vp=[];
    for(const x of l){const ts=String(x.time||x.calendar?.time||Object.values(x).find(v=>typeof v==='string'&&/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(v))||'');const m=ts.match(/(\d{2}):(\d{2})/);if(!m)continue;
     if(d.brand==='PVBLINK'){vp.push({t:m[1]+':'+m[2],power_kw:x.production!=null?+x.production:null,today_kwh:null});continue;}
-    const w=parseFloat(x.pac??x.ppv),cap=+d.capacity_kw||0,kw=isFinite(w)?((cap?w>cap*1.5:w>100)?w/1000:w):null;vp.push({t:m[1]+':'+m[2],power_kw:kw,today_kwh:parseFloat(x.eacToday??x.energyToday??x.eToday)||null,...flat(x)});}
-   vp.sort((a,b)=>a.t<b.t?-1:1);vendor={brand:d.brand,records:l.length};VHIST[ck]={t:Date.now(),v:vendor,p:vp};pts.push(...vp);}catch(e){vendor={brand:d.brand,error:e.message};}}}
+    const w=parseFloat(x.pac??x.ppv??x.plant_power);vp.push({t:m[1]+':'+m[2],_w:isFinite(w)?w:null,today_kwh:parseFloat(x.eacToday??x.energyToday??x.eToday)||null,...flat(x)});}
+   if(d.brand==='GROWATT'){const cap=+d.capacity_kw||0,mx=Math.max(0,...vp.map(p=>p._w||0)),f=mx>(cap?cap*1.5:100)?1/1000:1;vp.forEach(p=>{p.power_kw=p._w!=null?+(p._w*f).toFixed(3):null;delete p._w;delete p.plant_power;});} // W or kW: decided for the whole day
+   vp.sort((a,b)=>a.t<b.t?-1:1);vendor={brand:d.brand,records:l.length};VHIST[ck]={t:Date.now(),v:vendor,p:vp};pts.push(...vp);}catch(e){vendor={brand:d.brand,error:e.message};if(!e.rate)VHIST[ck]={t:Date.now()-(isToday?0:24*36e5-10*60e3),v:vendor,p:[]};}}}
  const vt=new Set(pts.map(p=>p.t));const local=[];for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
   local.push({t:new Date(Date.parse(r.at)+5.5*36e5).toISOString().slice(11,16),power_kw:r.power_kw,today_kwh:r.today_kwh,...flat(raw)});}
  // keep vendor points where we have no reading; our own readings win (they carry more fields for PVblink)

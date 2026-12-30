@@ -46,12 +46,17 @@ const connectors={
     const sns=[];try{const d=await this.get(`/device/list?plant_id=${pid}&page=1&perpage=100`);rec.raw_detail={devices:this.list(d,'devices','device_list','list')};this.list(d,'devices','device_list','list').forEach(x=>{const sn=x.device_sn??x.deviceSn??x.sn;if(sn)sns.push({sn,logger:x.datalogger_sn??x.dataloggerSn??null});});}catch(e){}
     rec.serial=sns[0]?.sn||('GW-'+pid);rec.logger_serial=sns[0]?.logger||null;rec.inverters=sns.map(x=>x.sn).join(',').slice(0,300)||null;out.push(rec);await sleep(600);}
    return{list:out,complete};},
-  async dayHistory(dev,day){const devs=dev.plant_id?this.list(await this.get(`/device/list?plant_id=${dev.plant_id}&page=1&perpage=100`),'devices','device_list','list'):[{device_sn:dev.serial}];
-   const x=devs.find(v=>(v.device_sn??v.deviceSn??v.sn)===dev.serial)||devs[0];if(!x)return[];const sn=x.device_sn??x.deviceSn??x.sn,t=+x.type;
-   const eps=t===7?[`/device/tlx/tlx_data?tlx_sn=`]:t===4?[`/device/max/max_data?max_sn=`]:t===1?[`/device/inverter/data?device_sn=`]:[`/device/tlx/tlx_data?tlx_sn=`,`/device/inverter/data?device_sn=`];
-   for(const ep of eps){const out=[];try{for(let page=1;page<=6;page++){const d=await this.get(`${ep}${encodeURIComponent(sn)}&start_date=${day}&end_date=${day}&page=${page}&perpage=100`);
-     const l=this.list(d,'datas','data','list','tlx_data','inverter_data','max_data');if(!l.length)break;out.push(...l);if(l.length<100)break;}}catch(e){if(e.rate)throw e;}
-    if(out.length)return out;}return[];},
+  async dayHistory(dev,day){const errs=[],byT={};const put=(x,ts)=>{const m=String(ts||'').match(/(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/);if(!m||m[1]!==day)return;const k=m[2]+':'+m[3];byT[k]={...(byT[k]||{}),...x,time:day+' '+k+':00'};};
+   // 1) plant power curve of the day (5-min) – works for every inverter type
+   if(dev.plant_id){try{const d=await this.get(`/plant/power?plant_id=${dev.plant_id}&date=${day}`);const l=this.list(d,'powers','datas','list');l.forEach(x=>put({plant_power:num(x.power)},x.time||x.date));if(!l.length)errs.push('plant/power: empty');}catch(e){if(e.rate)throw e;errs.push('plant/power: '+e.message);}}
+   // 2) inverter records of the day (volts, amps, MPPT, temperature) – endpoint depends on the inverter type
+   let devs=[];try{devs=dev.plant_id?this.list(await this.get(`/device/list?plant_id=${dev.plant_id}&page=1&perpage=100`),'devices','device_list','list'):[];}catch(e){if(e.rate)throw e;errs.push('device/list: '+e.message);}
+   const x0=devs.find(v=>(v.device_sn??v.deviceSn??v.sn)===dev.serial)||devs[0]||{device_sn:dev.serial};const sn=x0.device_sn??x0.deviceSn??x0.sn,t=+x0.type;
+   const eps=t===7?['/device/tlx/tlx_data?tlx_sn=']:t===4?['/device/max/max_data?max_sn=']:t===1?['/device/inverter/data?device_sn=']:['/device/tlx/tlx_data?tlx_sn=','/device/inverter/data?device_sn='];
+   for(const ep of eps){let got=0;try{for(let page=1;page<=6;page++){const d=await this.get(`${ep}${encodeURIComponent(sn)}&start_date=${day}&end_date=${day}&page=${page}&perpage=100`);
+      const l=this.list(d,'datas','data','list','tlx_data','inverter_data','max_data');l.forEach(r=>put(r,r.time||r.calendar?.time||r.lastUpdateTimeText||Object.values(r).find(v=>typeof v==='string'&&/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(v))));got+=l.length;if(l.length<100)break;}
+     if(got)break;errs.push(ep.split('?')[0]+': empty');}catch(e){if(e.rate)throw e;errs.push(ep.split('?')[0]+': '+e.message);}}
+   const out=Object.values(byT).sort((a,b)=>a.time<b.time?-1:1);if(!out.length)throw new Error('Growatt sent no history for '+day+' ('+errs.join('; ').slice(0,300)+')');return out;},
   isLost(x){const v=x.lost;return v===true||v===1||v==='1'||String(v).toLowerCase()==='true';},
   // device-level live data by Growatt device type (1=inverter, 4=MAX, 7=MIN/MIC/TL-X); returns AC power in W or null
   async devPower(x){const sn=x.device_sn??x.deviceSn??x.sn;if(!sn)return null;const t=+x.type;
