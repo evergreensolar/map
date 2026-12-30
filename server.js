@@ -35,6 +35,7 @@ const SCHEMA=[
 `CREATE TABLE IF NOT EXISTS routes(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(200),route_date VARCHAR(10),person VARCHAR(120),phone VARCHAR(20),purpose VARCHAR(40),data MEDIUMTEXT,created_by VARCHAR(120),created_at VARCHAR(30),INDEX(route_date))`];
 async function initDB(){for(const s of SCHEMA)await q(s);try{await q('ALTER TABLE kv_state MODIFY v VARCHAR(1000)');}catch(e){}setTimeout(()=>seedPincodes().then(purgeGone).catch(()=>{}),2000);
  for(const c of ['plant_id VARCHAR(80)','plant_name VARCHAR(200)','city VARCHAR(120)','site_lat DOUBLE','site_lng DOUBLE','inverters VARCHAR(300)','source VARCHAR(20)','no_alerts TINYINT DEFAULT 0','no_alerts_reason VARCHAR(40)','no_alerts_by VARCHAR(120)','no_alerts_at VARCHAR(30)','offline_since VARCHAR(30)','site_phone VARCHAR(20)','site_address VARCHAR(400)','site_pincode VARCHAR(10)','inverter_sn VARCHAR(80)','raw_plant TEXT','raw_detail TEXT','raw_live MEDIUMTEXT'])try{await q('ALTER TABLE rms_devices ADD COLUMN '+c);}catch(e){}
+ for(const c of ['peak_kw DOUBLE','peak_at CHAR(5)','first_power_at CHAR(5)','last_power_at CHAR(5)','temp_max DOUBLE','grid_v_min DOUBLE','grid_v_max DOUBLE'])try{await q('ALTER TABLE rms_daily ADD COLUMN '+c);}catch(e){}
  await q('CREATE TABLE IF NOT EXISTS rms_zdict(id SMALLINT AUTO_INCREMENT PRIMARY KEY,vendor VARCHAR(20),dict MEDIUMBLOB,created_at VARCHAR(30))');
  for(const c of ['raw_z MEDIUMBLOB','dict_id SMALLINT'])try{await q('ALTER TABLE rms_samples ADD COLUMN '+c);}catch(e){}
  await q('CREATE TABLE IF NOT EXISTS rms_monthly(serial VARCHAR(80),month CHAR(7),kwh DOUBLE,days SMALLINT,PRIMARY KEY(serial,month))');
@@ -300,9 +301,9 @@ app.get('/api/rms/devices/:id/samples.csv',auth(),W(async(req,res)=>{const d=awa
 // One inverter: details + last 30 days + alert history (for the detail panel)
 app.get('/api/rms/devices/:id/history',auth(),W(async(req,res)=>{const d=await one('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.address,d.site_address) address,COALESCE(p.area,d.city) area,COALESCE(d.capacity_kw,p.capacity_kw) kw FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.id=?',[req.params.id]);
  if(!d)return res.status(404).json({error:'not found'});const from=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
- res.json({device:d,days:await q('SELECT day,kwh,yld,peer_median,verdict FROM rms_daily WHERE serial=? AND day>=? ORDER BY day',[d.serial,from]),months:await q('SELECT month,kwh,days FROM rms_monthly WHERE serial=? ORDER BY month DESC LIMIT 12',[d.serial]),years:await q('SELECT year,kwh,days FROM rms_yearly WHERE serial=? ORDER BY year DESC',[d.serial]),
+ res.json({device:d,days:await q('SELECT day,kwh,yld,peer_median,verdict,peak_kw,peak_at,first_power_at,last_power_at,temp_max,grid_v_min,grid_v_max FROM rms_daily WHERE serial=? AND day>=? ORDER BY day',[d.serial,from]),flags:deviceFlags(d,d.raw_live,null),months:await q('SELECT month,kwh,days FROM rms_monthly WHERE serial=? ORDER BY month DESC LIMIT 12',[d.serial]),years:await q('SELECT year,kwh,days FROM rms_yearly WHERE serial=? ORDER BY year DESC',[d.serial]),
   alerts:await q('SELECT id,type,message,status,opened_at,resolved_at,resolved_by,engineer FROM alerts WHERE serial=? ORDER BY opened_at DESC LIMIT 20',[d.serial])});}));
-app.get('/api/rms/devices',auth(),W(async(req,res)=>res.json((await q('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.area,d.city,(SELECT pc.area FROM pincodes pc WHERE pc.pincode=d.site_pincode)) area,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,COALESCE(d.capacity_kw,p.capacity_kw) kw,(SELECT GROUP_CONCAT(DISTINCT a.type) FROM alerts a WHERE a.serial=d.serial AND a.status=\'OPEN\') alerts FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id ORDER BY d.project_ext_id IS NULL DESC,d.id DESC')).map(({raw_plant,raw_detail,raw_live,...x})=>x))));
+app.get('/api/rms/devices',auth(),W(async(req,res)=>res.json((await q('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.area,d.city,(SELECT pc.area FROM pincodes pc WHERE pc.pincode=d.site_pincode)) area,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,COALESCE(d.capacity_kw,p.capacity_kw) kw,(SELECT GROUP_CONCAT(DISTINCT a.type) FROM alerts a WHERE a.serial=d.serial AND a.status=\'OPEN\') alerts FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id ORDER BY d.project_ext_id IS NULL DESC,d.id DESC')).map((x,_,all)=>{all._ctx=all._ctx||peerCtx(all);const {raw_plant,raw_detail,raw_live,...y}=x;y.flags=deviceFlags(x,raw_live,all._ctx);return y;}))));
 app.post('/api/rms/devices',auth(['admin','manager']),W(async(req,res)=>{let {project_ext_id,brand,serial,logger_serial,capacity_kw,customer,phone,pincode}=req.body;
  serial=String(serial||'').trim();if(!serial||!RMS.BRANDS.includes(brand))return res.status(400).json({error:'brand and serial required'});
  if(project_ext_id){if(!await one('SELECT 1 x FROM projects WHERE ext_id=?',[project_ext_id]))return res.status(400).json({error:'Project ID not found'});}
@@ -385,6 +386,26 @@ async function runPool(items,n,fn){let i=0,stop=false;const run=async()=>{while(
  await Promise.all(Array.from({length:Math.max(1,Math.min(n,items.length))},run));return !stop;}
 // How many requests at the same time per company (Growatt blocks parallel callers, so 1)
 const CONC=b=>+(process.env[b+'_CONCURRENCY']||{GROWATT:1,PVBLINK:15,SOLARMAN:5,SUNGROW:5}[b]||3);
+// Read a number from any vendor's raw data (PVblink live fields, Growatt plant data / inverter live data)
+function rawNum(raw,keys){if(!raw)return null;const o=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;if(!o)return null;
+ const L=(o.plant_data||o.inverter_live)?{...(o.plant_data||{}),...(o.inverter_live||{})}:o;for(const k of keys){const v=parseFloat(L[k]);if(!isNaN(v))return v;}return null;}
+const T_KEYS=['inverterTemperature','temperature','temp1'],GV_KEYS=['gridVoltage','aphaseGridVoltage','vacr','vac1'],HZ_KEYS=['gridHz','aphaseGridFrequency','fac'];
+// "Suspicious" checks on the latest full data of one inverter -> [{lvl:'high'|'warn', t:'…'}]
+function deviceFlags(d,raw,ctx){const f=[],n=k=>rawNum(raw,k),on=d.online===1;let o=null;try{o=typeof raw==='string'?JSON.parse(raw):raw;}catch(e){}
+ const t=n(T_KEYS);if(t!=null){if(t>=75)f.push({lvl:'high',t:`Inverter very hot: ${t} °C`});else if(t>=65)f.push({lvl:'warn',t:`Inverter warm: ${t} °C`});}
+ const gv=n(GV_KEYS);if(on&&gv!=null&&gv>0){if(gv>260)f.push({lvl:'high',t:`Grid voltage high: ${gv} V`});else if(gv<190)f.push({lvl:'high',t:`Grid voltage low: ${gv} V`});else if(gv>250)f.push({lvl:'warn',t:`Grid voltage near limit: ${gv} V`});}
+ const hz=n(HZ_KEYS);if(on&&hz!=null&&hz>0&&(hz<49.5||hz>50.5))f.push({lvl:'warn',t:`Grid frequency ${hz} Hz`});
+ const iso=n(['iso']);if(iso!=null&&iso>0&&iso<0.5)f.push({lvl:'high',t:`Low insulation ${iso} MΩ (leakage risk)`});
+ const mp=[1,2,3,4].map(i=>({i,v:n([`pv${i}Voltage`,`vpv${i}`]),a:n([`pv${i}Amp`,`ipv${i}`])})).filter(x=>x.v!=null&&x.v>80&&x.a!=null);
+ if(on&&mp.length>=2){const a=mp.map(x=>x.a),mx=Math.max(...a);if(mx>=2&&Math.min(...a)<mx*0.6)f.push({lvl:'warn',t:'MPPT imbalance: '+mp.map(x=>`PV${x.i} ${x.a} A`).join(' / ')});}
+ const st=[1,2,3,4,5,6].map(i=>({i,a:n([`st${i}Current`,`currentString${i}`])})).filter(x=>x.a!=null&&x.a>=0);
+ if(on&&st.length>=2){const a=st.map(x=>x.a),mx=Math.max(...a);if(mx>=2&&Math.min(...a)<mx*0.6)f.push({lvl:'warn',t:'String imbalance: '+st.map(x=>`S${x.i} ${x.a} A`).join(' / ')});}
+ const lim=o&&parseFloat(String(o.statusPercentageOutputPower||'').replace('%',''));if(lim&&lim<100)f.push({lvl:'warn',t:`Output limited to ${lim}%`});
+ if(on&&o&&o.createdOn){const ts=Date.parse(String(o.createdOn).replace(' ','T')+'+05:30');if(!isNaN(ts)&&Date.now()-ts>45*60e3)f.push({lvl:'warn',t:'Inverter data is old (last reading '+String(o.createdOn).slice(11,16)+')'});}
+ if(ctx&&ctx.median&&d.kw&&d.today_kwh!=null&&on){const y=d.today_kwh/d.kw;if(y<ctx.median*0.6)f.push({lvl:'warn',t:`Low today: ${y.toFixed(2)} kWh/kW vs ${ctx.median.toFixed(2)} for others`});}
+ return f;}
+function peerCtx(devs){const h=new Date(Date.now()+5.5*36e5).getUTCHours();if(h<13)return{};const y=devs.filter(x=>x.online===1&&x.kw&&x.today_kwh!=null).map(x=>x.today_kwh/x.kw).sort((a,b)=>a-b);
+ return{median:y.length>=5?y[y.length>>1]:null};}
 // Every field of every 5-minute reading is kept (90 days), compressed with a per-company dictionary of field names (~6x smaller)
 const zlib=require('zlib');const ZD={};
 async function zdict(vendor,sampleJson){if(ZD[vendor])return ZD[vendor];let r=await one('SELECT id,dict FROM rms_zdict WHERE vendor=? ORDER BY id LIMIT 1',[vendor]);
@@ -397,7 +418,13 @@ async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_sinc
  await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=COALESCE(?,total_kwh),online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=?,raw_live=COALESCE(?,raw_live),inverter_sn=COALESCE(?,inverter_sn) WHERE id=?',
   [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,raw,r.inverter_sn||null,d.id]);
  await q('INSERT INTO rms_samples(serial,at,power_kw,today_kwh,total_kwh,online,state,raw_z,dict_id) VALUES(?,?,?,?,?,?,?,?,?)',[d.serial,now(),r.power_kw,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),String(r.raw?.workingState||r.alarm||'').slice(0,200)||null,z,zid]);
- if(r.today_kwh!=null)await q('INSERT INTO rms_daily(serial,day,kwh) VALUES(?,?,?) ON DUPLICATE KEY UPDATE kwh=VALUES(kwh)',[d.serial,istDay(),r.today_kwh]);
+ if(r.today_kwh!=null){const hm=new Date(Date.now()+5.5*36e5).toISOString().slice(11,16),pk=+r.power_kw>0?+r.power_kw:null,tc=rawNum(r.raw,T_KEYS),gv=rawNum(r.raw,GV_KEYS);
+  await q(`INSERT INTO rms_daily(serial,day,kwh,peak_kw,peak_at,first_power_at,last_power_at,temp_max,grid_v_min,grid_v_max) VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE kwh=VALUES(kwh),
+   peak_at=IF(COALESCE(VALUES(peak_kw),0)>COALESCE(peak_kw,0),VALUES(peak_at),peak_at),peak_kw=GREATEST(COALESCE(peak_kw,0),COALESCE(VALUES(peak_kw),0)),
+   first_power_at=COALESCE(first_power_at,VALUES(first_power_at)),last_power_at=COALESCE(VALUES(last_power_at),last_power_at),
+   temp_max=IF(VALUES(temp_max) IS NULL,temp_max,GREATEST(COALESCE(temp_max,-99),VALUES(temp_max))),
+   grid_v_min=IF(VALUES(grid_v_min) IS NULL,grid_v_min,LEAST(COALESCE(grid_v_min,9999),VALUES(grid_v_min))),grid_v_max=IF(VALUES(grid_v_max) IS NULL,grid_v_max,GREATEST(COALESCE(grid_v_max,0),VALUES(grid_v_max)))`,
+   [d.serial,istDay(),r.today_kwh,pk,pk?hm:null,pk?hm:null,pk?hm:null,tc,gv>0?gv:null,gv>0?gv:null]);}
  await evalAlerts(d,r,null,0);}
 async function saveError(d,e){const f=(d.fail_count||0)+1;await q('UPDATE rms_devices SET last_error=?,last_fetch=?,fail_count=? WHERE id=?',[String(e.message).slice(0,300),now(),f,d.id]);await evalAlerts(d,null,e.message,f);}
 const PVB_FAST=()=>process.env.INTERNAL_SCHEDULER!=='0'; // PVblink has its own 5-minute loop

@@ -122,3 +122,8 @@ Route planner, Today board, Weekly planner and Area summary tabs were removed (c
 - An inverter that is off or gives 0 kW is read every 10 min by day and every 15 min from 7 pm to 5:30 am (IST); running inverters every 5 min. PVblink: if its plant list says an idle plant is online again, it is read at once.
 - Change with `IDLE_POLL_DAY_MIN` / `IDLE_POLL_NIGHT_MIN`.
 - "Refresh now" (RMS tab) reads every inverter immediately, idle ones too; "↻" on a row or in the inverter panel reads that one inverter now.
+
+## Company page & suspicious checks
+- RMS tab → click a company in the table → its own page: KPIs, all its inverters, filters (incl. "Suspicious"), search, Import / Test / Refresh. "← All companies" goes back; the page survives refresh (#rmsPage/PVBLINK).
+- Suspicious checks on each inverter's latest full data: inverter temperature ≥65 °C (≥75 high), grid voltage >250/260 V or <190 V, grid frequency outside 49.5–50.5 Hz, insulation <0.5 MΩ, MPPT or string current imbalance (one <60 % of the strongest), output power limited, inverter data older than 45 min, today's kWh/kW <60 % of other systems (after 1 pm).
+- rms_daily now also keeps peak kW and time, first/last power time, max inverter temperature, min/max grid voltage.

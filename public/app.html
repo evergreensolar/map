@@ -146,6 +146,8 @@ a.lnk{color:#eafffa;text-decoration:none;border-bottom:1px dashed rgba(56,240,20
 table.pp{width:auto;border:0;box-shadow:none;background:transparent;margin:4px 0;font-size:12px}table.pp td{padding:2px 8px 2px 0;border:0}table.pp td:first-child{color:var(--muted)}
 details.pmore{margin-top:6px}details.pmore summary{cursor:pointer;color:var(--cyan);font-size:12px}
 table.bt tr.on td{background:rgba(56,240,200,.08)}table.bt td,table.bt th{white-space:nowrap}#rBrands{overflow-x:auto}
+.chead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.chead h3{margin:0}.chead h3::after{display:none}
+.flag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:6px;margin:2px 3px 0 0;border:1px solid}.flag.high{color:var(--red);border-color:rgba(255,93,108,.4)}.flag.warn{color:var(--amber);border-color:rgba(255,173,59,.4)}
 /* AI core gauges */
 .core{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0 6px}
 .gauge{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 12px 12px;display:flex;align-items:center;gap:12px;box-shadow:var(--glow);overflow:hidden}
@@ -246,18 +248,18 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <h4>Legend</h4><div id="gLeg" class="small"></div>
 <h4>Systems with open alerts</h4><div id="gList" class="small"></div></div>
 <div id="gmap" style="flex:1"></div></div>
-<div id="rmsPage" class="page"><h3>Inverter remote monitoring</h3><div id="brandBox" class="small"></div>
-<h4 style="margin-top:14px">Inverters by company – mapped &amp; data coming</h4><div id="rBrands"></div><div id="rCore" class="core"></div><div id="rStats" class="chips"></div>
+<div id="rmsPage" class="page"><div id="rOverview"><h3>Inverter remote monitoring</h3><div id="brandBox" class="small"></div>
+<h4 style="margin-top:14px">Inverters by company – click a company to open it</h4><div id="rBrands"></div></div><div id="rCompanyHead"></div><div id="rCore" class="core"></div><div id="rStats" class="chips"></div>
 <div class="toolbar"><input id="rFind" placeholder="Search customer, serial, city, phone…" oninput="rDraw()"><select id="rSort" onchange="rDraw()"><option value="status">Problems first</option><option value="gen">Lowest generation first</option><option value="name">Name A–Z</option><option value="kw">Biggest system first</option></select><button class="b g" onclick="rRefresh()">↻ Refresh now</button><button class="b g" onclick="rCsv()">⬇ CSV</button></div>
 <div id="rTbl"></div>
-<details id="unmapWrap" class="fold"><summary id="unmapSum">Auto-imported inverters</summary><div id="unmapBox"></div></details>
+<div id="rAdmin"><details id="unmapWrap" class="fold"><summary id="unmapSum">Auto-imported inverters</summary><div id="unmapBox"></div></details>
 <details class="fold"><summary>Link an inverter manually</summary><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
 <div><label>Search customer / project / phone</label><input id="rQ" oninput="rSearch()" style="width:240px"><select id="rProj" style="width:240px"></select></div>
 <div><label>…or new customer (ERP not linked yet)</label><input id="rCust" placeholder="Customer name" style="width:160px"><input id="rPhone" placeholder="Phone" style="width:110px"><input id="rPin" placeholder="Pincode" style="width:80px"></div>
 <div><label>Brand</label><select id="rBrand"><option>GROWATT</option><option value="SOLARMAN">DEYE (Solarman)</option><option>SUNGROW</option><option>PVBLINK</option></select></div>
 <div><label>Inverter serial *</label><input id="rSn"></div><div><label>Data logger serial</label><input id="rLog"></div><div><label>System kW</label><input id="rKw" type="number" style="width:80px"></div>
 <div><button class="b" onclick="rAdd()">Link</button></div></div></details>
-<details id="connWrap" class="fold"><summary>Inverter company connections (keys)</summary><div id="connBox"></div></details></div>
+<details id="connWrap" class="fold"><summary>Inverter company connections (keys)</summary><div id="connBox"></div></details></div></div>
 <div id="drawer" class="drawer"><div class="dhead"><div id="dTitle"></div><button class="mini" onclick="closeDev()">✕ Close</button></div><div id="dBody"></div></div>
 <div id="alertPage" class="page"><h3>Inverter alerts &amp; follow-up</h3>
 <p class="small">Alerts open automatically from RMS data and close automatically when the inverter is normal again. Orange cards = question due (asked again every 24 hours until resolved).</p>
