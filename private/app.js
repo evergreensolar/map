@@ -211,7 +211,7 @@ async function dev(id,prev){const r=await api('/api/rms/devices/'+id+'/history')
  ${(r.flags||[]).length?`<h4>Suspicious – please check</h4>${r.flags.map(f=>`<div><span class="flag ${f.lvl}">${esc(f.t)}</span></div>`).join('')}`:'<h4>Checks</h4><p class="small">Nothing suspicious in the latest data ✓</p>'}
  ${(()=>{const t=days[days.length-1];return t&&(t.peak_kw||t.first_power_at)?`<p class="small">Today: peak <b>${f2(t.peak_kw,2)} kW</b>${t.peak_at?' at '+t.peak_at:''} · running ${t.first_power_at||'–'} → ${t.last_power_at||'–'}${t.temp_max!=null?' · max temp '+f2(t.temp_max)+' °C':''}${t.grid_v_min!=null?' · grid '+f2(t.grid_v_min)+'–'+f2(t.grid_v_max)+' V':''}</p>`:'';})()}
  </div></div>
- <h4>Latest values (volts, amps, MPPT, temperature)</h4>${devLatest(d)}
+ ${devValues(d)}
  <h4>Generation</h4><div id="dCharts"></div>
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="mini" onclick="rOne(${d.id},this)">↻ Refresh now</button><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=7">⬇ 5-min data (7 days)</a><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=90">⬇ 90 days</a><button class="mini" onclick="rTest(${d.id})">Test now (raw reply)</button>${['admin','manager'].includes(ME.role)?`<button class="mini" onclick="rEdit(${d.id},'${d.project_ext_id||''}')">Link to project</button><button class="mini" onclick="warranty('${d.serial}',${!d.no_alerts}).then(()=>dev(${d.id}))">${d.no_alerts?'Alerts on':'Warranty off'}</button>`:''}</div>
  ${(r.months||[]).length?`<h4>Monthly & yearly generation</h4><div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><table class="pp">${r.months.map(m=>`<tr><td>${m.month}</td><td><b>${f2(m.kwh,0)} kWh</b></td><td class="sub">${m.days} days</td></tr>`).join('')}</table><table class="pp">${(r.years||[]).map(y=>`<tr><td>${y.year}</td><td><b>${f2(y.kwh/1000,2)} MWh</b></td></tr>`).join('')}</table></div>`:''}
@@ -501,3 +501,33 @@ let RCOL={k:'',dir:-1};
 function rColSort(k){RCOL=RCOL.k===k?{k,dir:-RCOL.dir}:{k,dir:['customer','project','inv','status'].includes(k)?1:-1};const s=$('rSort');if(![...s.options].some(o=>o.value==='col'))s.add(new Option('By column','col'));s.value='col';rDraw();}
 function rColCmp(rank){const v={customer:x=>(x.customer||'').toLowerCase(),project:x=>x.project_ext_id||'',inv:x=>(x.brand||'')+(x.serial||''),kw:x=>+x.kw||0,now:x=>+x.last_power_kw||0,today:x=>+x.today_kwh||0,yield:x=>yieldOf(x)??-1,status:x=>rank(x),upd:x=>x.last_fetch?Date.parse(x.last_fetch):0}[RCOL.k]||(x=>0);
  return (a,b)=>{const A=v(a),B=v(b);return (A<B?-1:A>B?1:0)*RCOL.dir;};}
+
+// Same set of values for every company, then an "Extra from <company>" block that only appears for that company
+const VCOMMON=[['AC power now','kW',['activePower','production'],['pac/1000','plant_data.current_power']],['Generation today','kWh',['powerGenerationForTheDay','dailyProduction'],['eacToday','plant_data.today_energy']],
+ ['Lifetime generation','kWh',['totalPowerGeneration'],['eacTotal','plant_data.total_energy']],['Power factor','',['statusPfValue'],['pf']],
+ ['MPPT1 voltage','V',['pv1Voltage'],['vpv1']],['MPPT1 current','A',['pv1Amp'],['ipv1']],['MPPT1 power','kW',['pv1Power'],['ppv1/1000']],
+ ['MPPT2 voltage','V',['pv2Voltage'],['vpv2']],['MPPT2 current','A',['pv2Amp'],['ipv2']],['MPPT2 power','kW',['pv2Power'],['ppv2/1000']],
+ ['MPPT3 voltage','V',['pv3Voltage'],['vpv3']],['MPPT3 current','A',['pv3Amp'],['ipv3']],
+ ['Grid voltage','V',['gridVoltage','aphaseGridVoltage'],['vacr']],['Grid current','A',['gridAmp','aphaseGridCurrent'],['iacr']],['Grid frequency','Hz',['gridHz','aphaseGridFrequency'],['fac']],
+ ['Inverter temperature','°C',['inverterTemperature'],['temperature','temp1']],['Heat-sink temperature','°C',['heatSinkTemperature'],['ipmTemperature','temp2']],
+ ['State','',['workingState'],['status']]];
+const VEXTRA={PVBLINK:[['Apparent power','kVA','apparentPower'],['Reactive power','kvar','reactivePower'],['Output limit','%','statusPercentageOutputPower'],['Output limit text','','outputPowerLimit'],
+  ['Export power now (meter)','kW','actualExportPower'],['Exported today (meter)','kWh','dayOfExportGeneration'],['Bought from grid today (meter)','kWh','dayOfPowerPurchase'],['Exported total (meter)','kWh','totalExportGeneration'],['Bought from grid total (meter)','kWh','totalPurchasedElectricity'],
+  ['Peak sun hours today','h','peakHoursToday'],['kWh per kW today','','normalized'],['Insulation','MΩ','iso'],['Leakage (GFCI)','mA','gfciRms'],['DC injection','mA','dciValue'],['Total running time','h','statusTotalGenerationTime'],
+  ['String 1 V / A','','st1Voltage|st1Current'],['String 2 V / A','','st2Voltage|st2Current'],['String 3 V / A','','st3Voltage|st3Current'],['String 4 V / A','','st4Voltage|st4Current'],
+  ['Rated power','W','ratedPower'],['Alarms','','statusErrorMessage'],['Inverter version','','inverterVersion'],['Logger version','','loggerVersion'],['Reading time','','createdOn']],
+ GROWATT:[['MPPT1 energy today','kWh','epv1Today'],['MPPT2 energy today','kWh','epv2Today'],['DC energy total','kWh','epvTotal'],['Total running time','h','timeTotal'],
+  ['This month','kWh','plant_data.monthly_energy'],['This year','kWh','plant_data.yearly_energy'],['Plant size','kWp','plant_list_entry.peak_power'],['City','','plant_list_entry.city'],
+  ['Fault type','','faultType'],['Warning code','','warnCode'],['Inverter model','','devices.0.model'],['Inverter type','','devices.0.type'],['Datalogger','','devices.0.datalogger_sn'],
+  ['Last update (Growatt)','','plant_data.last_update_time']]};
+function devValues(d){let o={};try{o=JSON.parse(d.raw_live||'{}');}catch(e){}const g=d.brand==='GROWATT';const live=g?{...o,...(o.inverter_live||{})}:(o.plant?{...o.plant}:o);
+ const get=path=>{let div=1;if(path.includes('/')){[path,div]=[path.split('/')[0],+path.split('/')[1]];}let v=path.split('.').reduce((a,k)=>a==null?a:a[k],live);if(v==null||v===''||typeof v==='object')return null;const n=parseFloat(v);return isFinite(n)&&String(v).trim()===String(n)?+(n/div).toFixed(3):(div===1?v:null);};
+ const first=ps=>{for(const p of ps){const v=get(p);if(v!=null)return v;}return null;};
+ const com=VCOMMON.map(([l,u,pk,gk])=>[l,u,first(g?gk:pk)]).filter(x=>x[2]!=null);
+ const ex=(VEXTRA[d.brand]||[]).map(([l,u,k])=>[l,u,k.includes('|')?k.split('|').map(get).filter(v=>v!=null).join(' V / ')+(k.split('|').some(x=>get(x)!=null)?' A':''):get(k)]).filter(x=>x[2]!=null&&x[2]!==''&&x[2]!=='{}');
+ const at=live.createdOn||live.time||o.plant_data?.last_update_time||(d.last_fetch?new Date(d.last_fetch).toLocaleString('en-IN'):'');
+ const tbl=r=>`<div class="vgrid">${r.map(([l,u,v])=>`<div class="vcell"><span>${esc(l)}</span><b>${esc(v)}${u&&!String(v).includes(u)?` <small>${u}</small>`:''}</b></div>`).join('')}</div>`;
+ const name={GROWATT:'Growatt',PVBLINK:'PVblink',SOLARMAN:'Deye (Solarman)',SUNGROW:'Sungrow'}[d.brand]||d.brand;
+ return `<h4>Latest values</h4><div class="sub" style="margin-bottom:6px">Last full reading: <b>${esc(at)}</b> · same list for every company</div>
+ ${com.length?tbl(com):'<p class="small">No live electrical values received yet – they arrive while the inverter is running.</p>'}
+ ${ex.length?`<h4>Extra from ${name}</h4><div class="sub" style="margin-bottom:6px">Only ${name} sends these</div>${tbl(ex)}`:''}`;}

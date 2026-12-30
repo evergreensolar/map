@@ -142,3 +142,9 @@ Route planner, Today board, Weekly planner and Area summary tabs were removed (c
 - Growatt day chart: **⬇ Full day from Growatt** button fetches that day's 5-minute inverter history straight from Growatt (`/device/tlx/tlx_data`, `/device/inverter/data` or `/device/max/max_data`), so past days show volts / amps / temperature too.
 - Chart tick boxes now list every field, also ones that did not change that day.
 - Company list: click any column heading (Today, Now, Size, Yield, Status …) to sort; click again to reverse. Rank #1, #2 … shown.
+
+## Company-specific extra values on the inverter page
+- **Latest values** shows the same list for every company (AC power, today / total kWh, PF, MPPT V/A/kW, grid V/A/Hz, inverter and heat-sink temperature, state), mapped from each company's own field names.
+- **Extra from Growatt** appears only on Growatt inverters (MPPT energy today, DC total, running hours, month / year kWh, plant size, city, fault / warning code, model, datalogger, last update).
+- **Extra from PVblink** appears only on PVblink inverters (apparent / reactive power, output limit, export / import when a meter exists, peak sun hours, kWh per kW, insulation, leakage, DC injection, running time, strings, rated power, alarms, versions, reading time).
+- Field list: `docs/vendor-data-fields.html`.
