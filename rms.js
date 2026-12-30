@@ -6,7 +6,7 @@ const num=v=>{const n=parseFloat(v);return isNaN(n)?null:n;};
 const tokens={};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let SETTINGS={};const E=k=>SETTINGS[k]||process.env[k]||'';
-function setSettings(o){SETTINGS=o||{};for(const k in tokens)delete tokens[k];}
+let SETKEY='';function setSettings(o){SETTINGS=o||{};const k=JSON.stringify(SETTINGS);if(k!==SETKEY){SETKEY=k;for(const t in tokens)delete tokens[t];}} // log in again only when keys change
 const connectors={
  GROWATT:{ // Growatt OpenAPI v1 – one dealer/installer token gives ALL plants
   env:['GROWATT_TOKEN','GROWATT_BASE'],
@@ -101,29 +101,49 @@ const connectors={
   async fetchDevice(sn){const tk=await this.token();const d=await this.call('/openapi/getPVInverterRealTimeData',{token:tk,sn_list:[sn],point_id_list:['24','1','2']});
    const x=(d.device_point_list||[])[0]?.device_point||{};
    return{power_kw:num(x.p24)!=null?num(x.p24)/1000:null,today_kwh:num(x.p1)!=null?num(x.p1)/1000:null,total_kwh:num(x.p2)!=null?num(x.p2)/1000:null,online:x.dev_status!=null?String(x.dev_status)==='1':null,raw:x};}},
- PVBLINK:{ // PVBlink Open API v1 – Basic(ClientID:Secret) + email + base64 password -> token (12h)
+ PVBLINK:{ // PVblink Open API v1 (cloud.pvblink.com/pvblinkdata-api-details): token -> plant list (all dealer plants) -> detail + live per plant/logger
   env:['PVBLINK_CLIENT_ID','PVBLINK_CLIENT_SECRET','PVBLINK_EMAIL','PVBLINK_PASSWORD','PVBLINK_BASE'],
-  base(){return (E('PVBLINK_BASE')||'https://api-cloud.pvblink.com/api/pvblinkdata/v1');},
+  base(){return (E('PVBLINK_BASE')||'https://api-cloud.pvblink.com/api/pvblinkdata/v1').trim().replace(/\/+$/,'');},
   async token(){const t=tokens.PVBLINK;if(t&&t.exp>Date.now())return t.v;
-   const basic=Buffer.from(`${E('PVBLINK_CLIENT_ID')}:${E('PVBLINK_CLIENT_SECRET')}`).toString('base64');
-   const r=await fetch(this.base()+'/user/exchange/token',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Basic '+basic},
-    body:JSON.stringify({email:E('PVBLINK_EMAIL'),password:Buffer.from((E('PVBLINK_PASSWORD')||'')).toString('base64')})});
-   const j=await r.json();const d=j.data||{};if(!d.token)throw new Error('PVblink login failed: '+(j.message||r.status));
+   const basic=Buffer.from(`${String(E('PVBLINK_CLIENT_ID')).trim()}:${String(E('PVBLINK_CLIENT_SECRET')).trim()}`).toString('base64');
+   const r=await fetch(this.base()+'/user/exchange/token',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Basic '+basic},signal:AbortSignal.timeout(25000),
+    body:JSON.stringify({email:String(E('PVBLINK_EMAIL')).trim(),password:Buffer.from((E('PVBLINK_PASSWORD')||'')).toString('base64')})});
+   if(r.status===429){const e=new Error('PVblink: rate limit on login');e.rate=true;throw e;}
+   const txt=await r.text();let j;try{j=JSON.parse(txt);}catch(e){throw new Error('PVblink login: HTTP '+r.status+' '+txt.slice(0,150));}
+   const d=j.data||{};if(!d.token)throw new Error('PVblink login failed: '+(j.message||j.error||r.status));
    tokens.PVBLINK={v:d.token,exp:Date.now()+((+d.expiration||43200)-300)*1000};return d.token;},
-  async get(path){const tk=await this.token();
-   // Header style for secure APIs not shown in screenshots: try Bearer, fall back to raw token
-   const r=await fetch(this.base()+path,{headers:{Authorization:tk,'Content-Type':'application/json'}}); // raw token, no "Bearer"
-   if(r.status===401){delete tokens.PVBLINK;throw new Error('PVblink: unauthorised (token)');}const j=await r.json();return j.data??j;},
+  async get(path,retry=1){const tk=await this.token();let r;
+   try{r=await fetch(this.base()+path,{headers:{Authorization:tk,'Content-Type':'application/json'},signal:AbortSignal.timeout(25000)});} // raw token, no "Bearer" (as in the docs)
+   catch(e){throw new Error('PVblink: cannot reach server ('+(e.name==='TimeoutError'?'timeout':e.message)+')');}
+   if(r.status===401&&retry>0){delete tokens.PVBLINK;return this.get(path,retry-1);}
+   if(r.status===429){const e=new Error('PVblink: rate limit (HTTP 429) – will retry next round');e.rate=true;throw e;}
+   const txt=await r.text();let j;try{j=JSON.parse(txt);}catch(e){throw new Error('PVblink: HTTP '+r.status+' '+txt.replace(/\s+/g,' ').slice(0,150));}
+   if(!r.ok)throw new Error('PVblink: HTTP '+r.status+' '+(j.message||j.error||'').toString().slice(0,150));return j.data??j;},
   plants:null,plantsAt:0,
-  async plantId(logger){if(!this.plants||Date.now()-this.plantsAt>6*3600e3){const l=await this.get('/plant/s/list');this.plants=Array.isArray(l)?l:(l.list||l.plants||l.records||[]);this.plantsAt=Date.now();}
-   const p=this.plants.find(x=>String(x.loggerNumber??x.loggerSerialNumber??'')===String(logger))||this.plants.find(x=>JSON.stringify(x).includes(String(logger)));if(!p)throw new Error('PVblink: logger '+logger+' not found in plant list');
-   return p.plantId??p.plant_id??p.id;},
-  async fetchDevice(sn,dev){const logger=dev?.logger_serial||sn;const pid=await this.plantId(logger);
-   const d=await this.get(`/plant/s/live/${pid}/${logger}`);
+  // ONE call returns every plant of the dealer account
+  async listAll(){const d=await this.get('/plant/s/list');const l=Array.isArray(d)?d:(d.list||d.plants||d.records||[]);this.plants=l;this.plantsAt=Date.now();return l;},
+  loggers(p){const v=p.loggerNo??p.loggerNumber??p.loggerSerialNumber;return (Array.isArray(v)?v:[v]).filter(x=>x!=null&&x!=='').map(String);},
+  async testInfo(){const l=await this.listAll();if(!l.length)return 'Login OK, but PVblink returned 0 plants.';const p=l[0];
+   return `Connected – ${l.length} plants found. First: ${p.name||'?'} (${this.loggers(p).join(', ')}). Fields: ${Object.keys(p).join(', ').slice(0,300)}`;},
+  async plantId(logger){if(!this.plants||Date.now()-this.plantsAt>6*3600e3)await this.listAll();
+   const p=this.plants.find(x=>this.loggers(x).includes(String(logger)));if(!p)throw new Error('PVblink: logger '+logger+' not found in plant list');return p.id??p.plantId;},
+  // Daily: every plant + logger; plant detail gives customer phone and address (used to link to ERP projects)
+  async discover(known,maxMs=200000){const t0=Date.now(),l=await this.listAll(),out=[];let complete=true;
+   for(const p of l){for(const lg of this.loggers(p)){const pid=String(p.id??p.plantId);
+     const rec={plant_id:pid,plant_name:p.name||null,capacity_kw:num(p.capacity),logger_serial:lg,serial:null,raw_plant:p};
+     if(!known.has(pid+'|'+lg)){if(Date.now()-t0<maxMs){try{const d=await this.get(`/plant/s/detail/${pid}/${lg}`);rec.raw_detail=d;rec.phone=d.phone||null;rec.address=d.address||null;}catch(e){if(e.rate)throw e;}await sleep(250);}else complete=false;}
+     out.push(rec);}}
+   return{list:out,complete};},
+  async fetchDevice(sn,dev,plantRow){const logger=dev?.logger_serial||sn;const pid=dev?.plant_id||await this.plantId(logger);let d;
+   try{d=await this.get(`/plant/s/live/${pid}/${logger}`);}
+   catch(e){if(e.rate)throw e;const p=plantRow||(this.plants||[]).find(x=>String(x.id)===String(pid));
+    // live data exists only while the plant is online -> fall back to the plant list row
+    if(p&&p.isOnline===false)return{power_kw:0,today_kwh:num(p.dailyProduction),total_kwh:null,online:false,alarm:null,raw:{plant:p,live_error:e.message}};throw e;}
    let p=num(d.activePower??d.gridPower);if(p!=null&&p>100)p=p/1000; // W -> kW
    const state=String(d.workingState||'');let err=null;try{const e=typeof d.statusErrorMessage==='string'?JSON.parse(d.statusErrorMessage):d.statusErrorMessage;const v=Object.values(e||{});if(v.length)err=v.join(', ');}catch(_){}
-   return{power_kw:p,today_kwh:num(d.powerGenerationForTheDay??d.dailyProduction),total_kwh:num(d.totalPowerGeneration??d.production),
-    online:state?/running/i.test(state):null,alarm:/alarm|fault/i.test(state)?(state+(err?': '+err:'')):(err||null),temp_c:num(d.inverterTemperature),raw:d};}}
+   const row=plantRow||{};
+   return{power_kw:p,today_kwh:num(d.powerGenerationForTheDay??d.dailyProduction??row.dailyProduction),total_kwh:num(d.totalPowerGeneration),inverter_sn:d.srNumber||null,
+    online:state?/running|alarm|fault/i.test(state)||p>0:(row.isOnline!=null?!!row.isOnline:null),alarm:/alarm|fault/i.test(state)?(state+(err?': '+err:'')):(err||null),temp_c:num(d.inverterTemperature),raw:d};}}
 };
 function configured(brand){const c=connectors[brand];return !!c&&c.env.filter(e=>!/BASE$/.test(e)).every(e=>E(e));}
 module.exports={connectors,configured,setSettings,BRANDS:Object.keys(connectors)};

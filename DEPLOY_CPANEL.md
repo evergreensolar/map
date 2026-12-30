@@ -101,3 +101,10 @@ Wait 10 seconds and open the site again, then login.
 - Other pincodes: looked up on OpenStreetMap by the background job; pincodes that cannot be found are retried after 7 days.
 - Survey requests that the ERP keeps as **enquiries** (status contains "survey" and not done/cancelled) are shown on the Map ("Survey requests" layer) and counted as survey pending in Area summary.
 - Import tab → **Data check**: totals, how many are on the map, last ERP push per type, stage names not recognised, enquiry status values, pincodes without location, and a "Fill missing locations" button.
+
+## PVblink (whole dealer account, automatic)
+- Every night at 12 am (first background round of the day) the app calls PVblink "plant list" once: every plant and logger of the dealer account is created/updated automatically. "Import all PVblink plants now" (RMS tab) does the same on demand.
+- For new plants it also reads "plant detail": customer phone and address. The phone is matched with ERP projects (same mobile) and the inverter is linked automatically; the pincode in the address gives the map location.
+- Live data every 5 minutes (built-in timer): 1 plant-list call + 1 live call per logger. Offline plants (no live data) are taken from the plant list.
+- Everything PVblink returns is stored: latest plant-list row, plant detail and live data on the inverter (shown in the inverter panel → "All data from the inverter cloud"), plus a 5-minute history in `rms_samples` (full raw data kept 7 days, numbers 180 days).
+- Login token is reused (12 h) – a new login only when the keys change.

@@ -31,7 +31,8 @@ const SCHEMA=[
 `CREATE TABLE IF NOT EXISTS kv_state(k VARCHAR(80) PRIMARY KEY,v VARCHAR(200))`,
 `CREATE TABLE IF NOT EXISTS routes(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(200),route_date VARCHAR(10),person VARCHAR(120),phone VARCHAR(20),purpose VARCHAR(40),data MEDIUMTEXT,created_by VARCHAR(120),created_at VARCHAR(30),INDEX(route_date))`];
 async function initDB(){for(const s of SCHEMA)await q(s);try{await q('ALTER TABLE kv_state MODIFY v VARCHAR(1000)');}catch(e){}setTimeout(()=>seedPincodes().then(purgeGone).catch(()=>{}),2000);
- for(const c of ['plant_id VARCHAR(80)','plant_name VARCHAR(200)','city VARCHAR(120)','site_lat DOUBLE','site_lng DOUBLE','inverters VARCHAR(300)','source VARCHAR(20)','no_alerts TINYINT DEFAULT 0','no_alerts_reason VARCHAR(40)','no_alerts_by VARCHAR(120)','no_alerts_at VARCHAR(30)','offline_since VARCHAR(30)'])try{await q('ALTER TABLE rms_devices ADD COLUMN '+c);}catch(e){}
+ for(const c of ['plant_id VARCHAR(80)','plant_name VARCHAR(200)','city VARCHAR(120)','site_lat DOUBLE','site_lng DOUBLE','inverters VARCHAR(300)','source VARCHAR(20)','no_alerts TINYINT DEFAULT 0','no_alerts_reason VARCHAR(40)','no_alerts_by VARCHAR(120)','no_alerts_at VARCHAR(30)','offline_since VARCHAR(30)','site_phone VARCHAR(20)','site_address VARCHAR(400)','site_pincode VARCHAR(10)','inverter_sn VARCHAR(80)','raw_plant TEXT','raw_detail TEXT','raw_live MEDIUMTEXT'])try{await q('ALTER TABLE rms_devices ADD COLUMN '+c);}catch(e){}
+ await q('CREATE TABLE IF NOT EXISTS rms_samples(id BIGINT AUTO_INCREMENT PRIMARY KEY,serial VARCHAR(80),at VARCHAR(30),power_kw DOUBLE,today_kwh DOUBLE,total_kwh DOUBLE,online TINYINT,state VARCHAR(200),raw MEDIUMTEXT,INDEX(serial,at),INDEX(at))');
  for(const t of ['projects','enquiries','service'])for(const c of ['src VARCHAR(10)','coordinator VARCHAR(120)','sales_person VARCHAR(120)','extra TEXT'])try{await q(`ALTER TABLE ${t} ADD COLUMN ${c}`);}catch(e){}}
 // Bundled India Post pincode locations (West Bengal + Sikkim) – no internet lookup needed for these
 async function seedPincodes(){try{const d=JSON.parse(fs.readFileSync(path.join(__dirname,'data','pincodes-wb.json'),'utf8'));const have=(await one("SELECT COUNT(*) n FROM pincodes WHERE source='indiapost'")).n;
@@ -318,11 +319,11 @@ app.post('/api/routes',auth(['admin','manager','sales']),W(async(req,res)=>{cons
  const r=await q('INSERT INTO routes SET ?',[{...row,created_by:u,created_at:now()}]);res.json({ok:true,id:r.insertId});}));
 app.delete('/api/routes/:id',auth(['admin','manager']),W(async(req,res)=>{await q('DELETE FROM routes WHERE id=?',[req.params.id]);res.json({ok:true});}));
 // One inverter: details + last 30 days + alert history (for the detail panel)
-app.get('/api/rms/devices/:id/history',auth(),W(async(req,res)=>{const d=await one('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,p.phone,p.pincode,p.address,COALESCE(p.area,d.city) area,COALESCE(d.capacity_kw,p.capacity_kw) kw FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.id=?',[req.params.id]);
+app.get('/api/rms/devices/:id/history',auth(),W(async(req,res)=>{const d=await one('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.address,d.site_address) address,COALESCE(p.area,d.city) area,COALESCE(d.capacity_kw,p.capacity_kw) kw FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.id=?',[req.params.id]);
  if(!d)return res.status(404).json({error:'not found'});const from=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
  res.json({device:d,days:await q('SELECT day,kwh,yld,peer_median,verdict FROM rms_daily WHERE serial=? AND day>=? ORDER BY day',[d.serial,from]),
   alerts:await q('SELECT id,type,message,status,opened_at,resolved_at,resolved_by,engineer FROM alerts WHERE serial=? ORDER BY opened_at DESC LIMIT 20',[d.serial])});}));
-app.get('/api/rms/devices',auth(),W(async(req,res)=>res.json(await q('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,p.phone,p.pincode,COALESCE(p.area,d.city) area,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,COALESCE(d.capacity_kw,p.capacity_kw) kw,(SELECT GROUP_CONCAT(DISTINCT a.type) FROM alerts a WHERE a.serial=d.serial AND a.status=\'OPEN\') alerts FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id ORDER BY d.project_ext_id IS NULL DESC,d.id DESC'))));
+app.get('/api/rms/devices',auth(),W(async(req,res)=>res.json((await q('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.area,d.city,(SELECT pc.area FROM pincodes pc WHERE pc.pincode=d.site_pincode)) area,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,COALESCE(d.capacity_kw,p.capacity_kw) kw,(SELECT GROUP_CONCAT(DISTINCT a.type) FROM alerts a WHERE a.serial=d.serial AND a.status=\'OPEN\') alerts FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id ORDER BY d.project_ext_id IS NULL DESC,d.id DESC')).map(({raw_plant,raw_detail,raw_live,...x})=>x))));
 app.post('/api/rms/devices',auth(['admin','manager']),W(async(req,res)=>{let {project_ext_id,brand,serial,logger_serial,capacity_kw,customer,phone,pincode}=req.body;
  serial=String(serial||'').trim();if(!serial||!RMS.BRANDS.includes(brand))return res.status(400).json({error:'brand and serial required'});
  if(project_ext_id){if(!await one('SELECT 1 x FROM projects WHERE ext_id=?',[project_ext_id]))return res.status(400).json({error:'Project ID not found'});}
@@ -351,14 +352,23 @@ app.get('/api/rms/area',auth(),W(async(req,res)=>{const days=+(req.query.days||3
  res.json(rows.map(r=>({...r,kw:+r.kw||0,kwh:+r.kwh||0,kwh_per_kw_day:r.kw&&r.kwh?+(r.kwh/r.kw/days).toFixed(2):null})));}));
 // ---- Auto-import (dealer account: all inverters with one token) ----
 async function discoverBrand(brand,maxMs=200000){await loadSettings();const c=RMS.connectors[brand];
- const known=new Set((await q('SELECT plant_id FROM rms_devices WHERE brand=? AND plant_id IS NOT NULL',[brand])).map(r=>String(r.plant_id)));
- const {list,complete}=await c.discover(known,maxMs);let added=0,updated=0;
- for(const x of list){const loc=[x.lat||null,x.lng||null];
-  if(!x.serial){await q('UPDATE rms_devices SET plant_name=?,city=?,site_lat=COALESCE(?,site_lat),site_lng=COALESCE(?,site_lng),capacity_kw=COALESCE(capacity_kw,?) WHERE brand=? AND plant_id=?',[x.plant_name,x.city,...loc,x.capacity_kw,brand,x.plant_id]);updated++;continue;}
-  const ex=await one('SELECT id FROM rms_devices WHERE serial=?',[x.serial]);
-  if(ex){await q('UPDATE rms_devices SET plant_id=?,plant_name=?,city=?,site_lat=COALESCE(?,site_lat),site_lng=COALESCE(?,site_lng),inverters=?,logger_serial=COALESCE(logger_serial,?),capacity_kw=COALESCE(capacity_kw,?) WHERE id=?',[x.plant_id,x.plant_name,x.city,...loc,x.inverters,x.logger_serial,x.capacity_kw,ex.id]);updated++;}
-  else{await q('INSERT INTO rms_devices(project_ext_id,brand,serial,logger_serial,capacity_kw,plant_id,plant_name,city,site_lat,site_lng,inverters,source,added_by,added_at) VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)',[brand,x.serial,x.logger_serial,x.capacity_kw,x.plant_id,x.plant_name,x.city,...loc,x.inverters,'AUTO','system',now()]);added++;}}
- return{found:list.length,added,updated,complete};}
+ const known=new Set(brand==='PVBLINK'?(await q("SELECT CONCAT(plant_id,'|',logger_serial) k FROM rms_devices WHERE brand='PVBLINK' AND raw_detail IS NOT NULL")).map(r=>r.k)
+  :(await q('SELECT plant_id FROM rms_devices WHERE brand=? AND plant_id IS NOT NULL',[brand])).map(r=>String(r.plant_id)));
+ const {list,complete}=await c.discover(known,maxMs);let added=0,updated=0,linked=0;const ph=v=>String(v||'').replace(/\D/g,'').slice(-10);
+ for(const x of list){let loc=[x.lat||null,x.lng||null];
+  const pin=(String(x.address||'').match(/\b[1-9]\d{5}\b/)||[])[0]||null;if(pin&&loc[0]==null){const p=await lookupPin(pin);if(p&&p.lat!=null)loc=[p.lat,p.lng];}
+  const extra=[x.phone?ph(x.phone):null,x.address?String(x.address).slice(0,400):null,pin,x.raw_plant?JSON.stringify(x.raw_plant).slice(0,60000):null,x.raw_detail?JSON.stringify(x.raw_detail).slice(0,60000):null];
+  if(!x.serial&&brand!=='PVBLINK'){await q('UPDATE rms_devices SET plant_name=?,city=?,site_lat=COALESCE(?,site_lat),site_lng=COALESCE(?,site_lng),capacity_kw=COALESCE(capacity_kw,?) WHERE brand=? AND plant_id=?',[x.plant_name,x.city,...loc,x.capacity_kw,brand,x.plant_id]);updated++;continue;}
+  // PVblink: one row per logger; reuse the row already linked to that logger
+  const ex=x.serial?await one('SELECT id,project_ext_id FROM rms_devices WHERE serial=?',[x.serial]):await one('SELECT id,project_ext_id FROM rms_devices WHERE brand=? AND logger_serial=?',[brand,x.logger_serial]);
+  const serial=x.serial||('PVB-'+x.logger_serial);let id;
+  if(ex){id=ex.id;await q(`UPDATE rms_devices SET plant_id=?,plant_name=?,city=COALESCE(?,city),site_lat=COALESCE(?,site_lat),site_lng=COALESCE(?,site_lng),inverters=COALESCE(?,inverters),logger_serial=COALESCE(logger_serial,?),capacity_kw=COALESCE(?,capacity_kw),
+   site_phone=COALESCE(?,site_phone),site_address=COALESCE(?,site_address),site_pincode=COALESCE(?,site_pincode),raw_plant=COALESCE(?,raw_plant),raw_detail=COALESCE(?,raw_detail) WHERE id=?`,[x.plant_id,x.plant_name,x.city||null,...loc,x.inverters||null,x.logger_serial,x.capacity_kw,...extra,ex.id]);updated++;}
+  else{const r=await q('INSERT INTO rms_devices(project_ext_id,brand,serial,logger_serial,capacity_kw,plant_id,plant_name,city,site_lat,site_lng,inverters,source,added_by,added_at,site_phone,site_address,site_pincode,raw_plant,raw_detail) VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[brand,serial,x.logger_serial,x.capacity_kw,x.plant_id,x.plant_name,x.city||null,...loc,x.inverters||null,'AUTO','system',now(),...extra]);id=r.insertId;added++;}
+  // Auto-link to the ERP project with the same customer mobile number
+  if(x.phone&&!(ex&&ex.project_ext_id)){const pr=(await q("SELECT ext_id,phone FROM projects WHERE phone IS NOT NULL AND stage NOT IN ('CANCELLED','DELETED')")).find(p=>ph(p.phone)===ph(x.phone));
+   if(pr){await q('UPDATE rms_devices SET project_ext_id=? WHERE id=? AND project_ext_id IS NULL',[pr.ext_id,id]);linked++;}}}
+ return{found:list.length,added,updated,linked,complete};}
 async function discoverDaily(){const day=istDay(),d=await one("SELECT v FROM kv_state WHERE k='discover_day'");if(d&&d.v===day)return null;await loadSettings();
  let all=true;const res={};for(const b of RMS.BRANDS){if(!RMS.connectors[b].discover||!RMS.configured(b))continue;
   try{const r=await discoverBrand(b,90000);res[b]=r;if(!r.complete)all=false;}catch(e){res[b]={error:e.message};all=false;}}
@@ -388,18 +398,36 @@ async function evalAlerts(d,r,err,fails){const hr=istHour(),daylight=hr>=9&&hr<=
  for(const a of await q("SELECT * FROM alerts WHERE serial=? AND status='OPEN' AND type IN ('FAULT','GRID','OFFLINE')",[d.serial])){
   if(want[a.type])continue;if(a.type==='OFFLINE'&&r&&r.online===false)continue; // still offline – keep the alert (and its follow-up history)
   if(err&&a.type!=='OFFLINE')continue;if(err&&fails>=3)continue;await autoResolve(a.id,'inverter back to normal');}}
+// Save one reading: latest values on the device, every field the cloud returned (raw_live), a 5-minute sample, daily kWh, alerts
+async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_since||now()):null;const raw=r.raw?JSON.stringify(r.raw).slice(0,200000):null;
+ await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=COALESCE(?,total_kwh),online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=?,raw_live=COALESCE(?,raw_live),inverter_sn=COALESCE(?,inverter_sn) WHERE id=?',
+  [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,raw,r.inverter_sn||null,d.id]);
+ await q('INSERT INTO rms_samples(serial,at,power_kw,today_kwh,total_kwh,online,state,raw) VALUES(?,?,?,?,?,?,?,?)',[d.serial,now(),r.power_kw,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),String(r.raw?.workingState||r.alarm||'').slice(0,200)||null,raw]);
+ if(r.today_kwh!=null)await q('INSERT INTO rms_daily(serial,day,kwh) VALUES(?,?,?) ON DUPLICATE KEY UPDATE kwh=VALUES(kwh)',[d.serial,istDay(),r.today_kwh]);
+ await evalAlerts(d,r,null,0);}
+async function saveError(d,e){const f=(d.fail_count||0)+1;await q('UPDATE rms_devices SET last_error=?,last_fetch=?,fail_count=? WHERE id=?',[String(e.message).slice(0,300),now(),f,d.id]);await evalAlerts(d,null,e.message,f);}
+const PVB_FAST=()=>process.env.INTERNAL_SCHEDULER!=='0'; // PVblink has its own 5-minute loop
 async function pollRMS(maxMs=240000){const t0=Date.now();await loadSettings();
  const devs=await q('SELECT * FROM rms_devices ORDER BY COALESCE(last_fetch,"") ASC');let n=0;
  const byBrand={};devs.forEach(d=>(byBrand[d.brand]=byBrand[d.brand]||[]).push(d));
- await Promise.all(Object.entries(byBrand).map(async([brand,list])=>{if(!RMS.configured(brand))return;
+ await Promise.all(Object.entries(byBrand).map(async([brand,list])=>{if(!RMS.configured(brand)||(brand==='PVBLINK'&&PVB_FAST()))return;
   for(const d of list){if(Date.now()-t0>maxMs)break;
-   try{const r=await RMS.connectors[brand].fetchDevice(d.serial,d);
-    d.offline_since=r.online===false?(d.offline_since||now()):null;
-    await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=?,online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=? WHERE id=?',[r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,d.id]);
-    if(r.today_kwh!=null)await q('INSERT INTO rms_daily(serial,day,kwh) VALUES(?,?,?) ON DUPLICATE KEY UPDATE kwh=VALUES(kwh)',[d.serial,istDay(),r.today_kwh]);
-    await evalAlerts(d,r,null,0);n++;}
-   catch(e){if(e.rate){console.log(brand+': rate limited, stopping this round');break;}const f=(d.fail_count||0)+1;await q('UPDATE rms_devices SET last_error=?,last_fetch=?,fail_count=? WHERE id=?',[String(e.message).slice(0,300),now(),f,d.id]);await evalAlerts(d,null,e.message,f);}
+   try{const r=await RMS.connectors[brand].fetchDevice(d.serial,d);await saveReading(d,r);n++;}
+   catch(e){if(e.rate){console.log(brand+': rate limited, stopping this round');break;}await saveError(d,e);}
    await new Promise(r=>setTimeout(r,800));}}));return n;}
+// PVblink every 5 minutes: 1 call for the whole plant list + live data per logger
+let pvbRunning=false;
+async function pollPvblink(){if(pvbRunning)return null;await loadSettings();if(!RMS.configured('PVBLINK'))return null;pvbRunning=true;const c=RMS.connectors.PVBLINK;let n=0,errs=0;
+ try{const list=await c.listAll();const byPid={};list.forEach(p=>byPid[String(p.id??p.plantId)]=p);
+  for(const d of await q("SELECT * FROM rms_devices WHERE brand='PVBLINK'")){const row=byPid[String(d.plant_id)];
+   if(row)await q('UPDATE rms_devices SET raw_plant=? WHERE id=?',[JSON.stringify(row).slice(0,60000),d.id]);
+   try{const r=await c.fetchDevice(d.serial,d,row);await saveReading(d,r);n++;}
+   catch(e){if(e.rate)break;errs++;await saveError(d,e);}
+   await new Promise(r=>setTimeout(r,200));}
+  await q("REPLACE INTO kv_state(k,v) VALUES('pvb_last',?)",[JSON.stringify({at:now(),plants:list.length,read:n,errors:errs})]);}
+ catch(e){console.error('pvblink poll',e.message);}finally{pvbRunning=false;}return n;}
+// Keep the 5-minute history small: full raw data 7 days, numbers 180 days
+async function pruneSamples(){await q('UPDATE rms_samples SET raw=NULL WHERE raw IS NOT NULL AND at<?',[new Date(Date.now()-7*864e5).toISOString()]);await q('DELETE FROM rms_samples WHERE at<?',[new Date(Date.now()-180*864e5).toISOString()]);}
 // ---- Smart performance: nearby systems + weather (Open-Meteo, free) + own 30-day normal ----
 function dist(a,b,c,d){const t=Math.PI/180,x=Math.sin((c-a)*t/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin((d-b)*t/2)**2;return 12742*Math.asin(Math.sqrt(x));}
 const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;};
@@ -470,7 +498,7 @@ app.get('/api/admin/keys',auth(['admin']),(req,res)=>{const host=req.get('host')
 app.get('/api/bg-status',auth(),W(async(req,res)=>{const r=await one("SELECT v FROM kv_state WHERE k='last_tick'");res.json({last_tick:r?r.v:null});}));
 async function runTick(force){if(running)return{skipped:'already running'};running=true;
  try{const lt=await one("SELECT v FROM kv_state WHERE k='last_tick'");if(lt&&Date.now()-Date.parse(lt.v)<12*60e3&&!force){running=false;return({skipped:'ran '+Math.round((Date.now()-Date.parse(lt.v))/60000)+' min ago'});}}catch(e){running=false;throw e;}
- const out={},t0=Date.now();try{await q("REPLACE INTO kv_state(k,v) VALUES('last_tick',?)",[new Date().toISOString()]);out.discovered=await discoverDaily();out.polled=await pollRMS(Math.max(30000,(+(process.env.CRON_MAX_SECONDS||240))*1000-(Date.now()-t0)));out.purged=await purgeGone();out.located=await fillMissingLocations();out.geocoded=await geocodeBatch(15);out.sites_geocoded=await geocodeSites(8);
+ const out={},t0=Date.now();try{await q("REPLACE INTO kv_state(k,v) VALUES('last_tick',?)",[new Date().toISOString()]);out.discovered=await discoverDaily();out.polled=await pollRMS(Math.max(30000,(+(process.env.CRON_MAX_SECONDS||240))*1000-(Date.now()-t0)));out.purged=await purgeGone();if(istHour()===1)await pruneSamples().catch(()=>{});out.located=await fillMissingLocations();out.geocoded=await geocodeBatch(15);out.sites_geocoded=await geocodeSites(8);
   {const slot=pullSlot(await pullEvery()),lp=await one("SELECT v FROM kv_state WHERE k='erp_pull_slot'");if(!lp||lp.v!==slot){await q("REPLACE INTO kv_state(k,v) VALUES('erp_pull_slot',?)",[slot]);try{out.erp_pull=await erpPull();}catch(e){out.erp_pull={error:e.message};}}}for(const e of await q("SELECT * FROM web_enquiries WHERE erp_status='FAILED' AND created_at>? LIMIT 20",[new Date(Date.now()-3*864e5).toISOString()]))await pushToERP(e);
   const day=istDay(),done=await one("SELECT v FROM kv_state WHERE k='perf_day'");
   if(istHour()>=19&&(!done||done.v!==day)){await evalPerformance(day);await q("REPLACE INTO kv_state(k,v) VALUES('perf_day',?)",[day]);out.performance=day;}}
@@ -567,5 +595,6 @@ function setupApp(errMsg){const sa=express();sa.use(express.urlencoded({extended
   await q('REPLACE INTO users(name,username,password_hash,role,active) VALUES(?,?,?,?,1)',[name||u,u,bcrypt.hashSync(pw,10),'admin']);console.log('Admin created:',u);process.exit(0);}
  app.listen(PORT,()=>console.log('Evergreen Field Map running on port',PORT));
  // Built-in timer (default ON): keeps fetching data while the server runs, even if nobody has the app open. Hostinger cron is the backup.
- if(process.env.INTERNAL_SCHEDULER!=='0'){const tick=()=>runTick(false).catch(e=>console.error('tick',e.message));setTimeout(tick,60e3);setInterval(tick,5*60e3);}
+ if(process.env.INTERNAL_SCHEDULER!=='0'){const tick=()=>runTick(false).catch(e=>console.error('tick',e.message));setTimeout(tick,60e3);setInterval(tick,5*60e3);
+  const pvb=()=>pollPvblink().catch(e=>console.error('pvb',e.message));setTimeout(pvb,90e3);setInterval(pvb,5*60e3);}
 })().catch(e=>{console.error('Startup failed:',e.message);setupApp(e.message);});
