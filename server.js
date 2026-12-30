@@ -277,7 +277,7 @@ app.post('/api/erp-pull/settings',auth(['admin']),W(async(req,res)=>{for(const [
 app.post('/api/erp-pull/run',auth(['admin']),W(async(req,res)=>{const r=await erpPull();res.json(r||{error:'Enter the ERP URL first'});}));
 app.post('/api/rms/test/:brand',auth(['admin']),W(async(req,res)=>{const c=RMS.connectors[req.params.brand];if(!c)return res.status(404).json({error:'unknown'});
  try{if(!RMS.configured(req.params.brand))throw new Error('credentials not set');let msg='Connected';if(c.testInfo)msg=await c.testInfo();else if(c.token)await c.token();res.json({ok:true,message:msg});}catch(e){res.json({ok:false,message:e.message});}}));
-app.get('/api/rms/brands',auth(),(req,res)=>res.json(RMS.BRANDS.map(b=>({brand:b,configured:RMS.configured(b)}))));
+app.get('/api/rms/brands',auth(),(req,res)=>res.json(RMS.BRANDS.map(b=>({brand:b,configured:RMS.configured(b),can_import:!!RMS.connectors[b].discover}))));
 // One inverter: details + last 30 days + alert history (for the detail panel)
 app.get('/api/rms/devices/:id/history',auth(),W(async(req,res)=>{const d=await one('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.address,d.site_address) address,COALESCE(p.area,d.city) area,COALESCE(d.capacity_kw,p.capacity_kw) kw FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.id=?',[req.params.id]);
  if(!d)return res.status(404).json({error:'not found'});const from=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
@@ -329,13 +329,15 @@ async function discoverBrand(brand,maxMs=200000){await loadSettings();const c=RM
   if(x.phone&&!(ex&&ex.project_ext_id)){const pr=(await q("SELECT ext_id,phone FROM projects WHERE phone IS NOT NULL AND stage NOT IN ('CANCELLED','DELETED')")).find(p=>ph(p.phone)===ph(x.phone));
    if(pr){await q('UPDATE rms_devices SET project_ext_id=? WHERE id=? AND project_ext_id IS NULL',[pr.ext_id,id]);linked++;}}}
  return{found:list.length,added,updated,linked,complete};}
-async function discoverDaily(){const day=istDay(),d=await one("SELECT v FROM kv_state WHERE k='discover_day'");if(d&&d.v===day)return null;await loadSettings();
- let all=true;const res={};for(const b of RMS.BRANDS){if(!RMS.connectors[b].discover||!RMS.configured(b))continue;
-  try{const r=await discoverBrand(b,90000);res[b]=r;if(!r.complete)all=false;}catch(e){res[b]={error:e.message};all=false;}}
- if(all)await q("REPLACE INTO kv_state(k,v) VALUES('discover_day',?)",[day]);return res;}
+async function discoverDaily(){const day=istDay();await loadSettings();const res={};
+ for(const b of RMS.BRANDS){if(!RMS.connectors[b].discover||!RMS.configured(b))continue;const k='discover_day_'+b;
+  if((await one('SELECT v FROM kv_state WHERE k=?',[k]))?.v===day)continue; // once per day per company (first round after 12 am)
+  try{const r=await discoverBrand(b,90000);res[b]=r;if(r.complete)await q('REPLACE INTO kv_state(k,v) VALUES(?,?)',[k,day]);}catch(e){res[b]={error:e.message};}}
+ return Object.keys(res).length?res:null;}
 app.post('/api/rms/discover/:brand',auth(['admin','manager']),W(async(req,res)=>{const b=req.params.brand;await loadSettings();
  if(!RMS.connectors[b]?.discover)return res.status(400).json({error:'Auto-import not available for '+b});if(!RMS.configured(b))return res.status(400).json({error:'Enter the '+b+' token first'});
- res.json(await discoverBrand(b,40000));}));
+ const r=await discoverBrand(b,40000);if(b==='PVBLINK')pollPvblink().catch(()=>{}); // live data straight away
+ res.json(r);}));
 // ---- Generation page data (separate from enquiry/project map) ----
 app.get('/api/gen/map',auth(),W(async(req,res)=>res.json(await q(`SELECT d.id,d.brand,d.serial,d.plant_name,d.city,d.project_ext_id,COALESCE(p.customer,d.plant_name) name,p.phone,
  COALESCE(d.capacity_kw,p.capacity_kw) kw,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,d.today_kwh,d.last_power_kw,d.total_kwh,d.online,d.last_fetch,d.last_error,d.no_alerts,
