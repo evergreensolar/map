@@ -110,7 +110,10 @@ const connectors={
     body:JSON.stringify({email:String(E('PVBLINK_EMAIL')).trim(),password:Buffer.from((E('PVBLINK_PASSWORD')||'')).toString('base64')})});
    if(r.status===429){const e=new Error('PVblink: rate limit on login');e.rate=true;throw e;}
    const txt=await r.text();let j;try{j=JSON.parse(txt);}catch(e){throw new Error('PVblink login: HTTP '+r.status+' '+txt.slice(0,150));}
-   const d=j.data||{};if(!d.token)throw new Error('PVblink login failed: '+(j.message||j.error||r.status));
+   const d=j.data||{};if(!d.token){const m=String(j.error?.message||j.error?.debugMessage||j.message||(typeof j.error==='string'?j.error:'')||'').slice(0,200);
+    const hint=/user"? is null|user not found/i.test(m)?' → PVblink does not know this EMAIL. Enter the exact login email of the PVblink account that owns this Client ID (no spaces).'
+     :/password|credential|invalid|unauthor/i.test(m)||r.status===401?' → check Client ID, Client Secret and password.':'';
+    throw new Error(`PVblink login failed (HTTP ${r.status}): ${m||'no message'}${hint}`);}
    tokens.PVBLINK={v:d.token,exp:Date.now()+((+d.expiration||43200)-300)*1000};return d.token;},
   async get(path,retry=1){const tk=await this.token();let r;
    try{r=await fetch(this.base()+path,{headers:{Authorization:tk,'Content-Type':'application/json'},signal:AbortSignal.timeout(25000)});} // raw token, no "Bearer" (as in the docs)
@@ -118,7 +121,7 @@ const connectors={
    if(r.status===401&&retry>0){delete tokens.PVBLINK;return this.get(path,retry-1);}
    if(r.status===429){const e=new Error('PVblink: rate limit (HTTP 429) – will retry next round');e.rate=true;throw e;}
    const txt=await r.text();let j;try{j=JSON.parse(txt);}catch(e){throw new Error('PVblink: HTTP '+r.status+' '+txt.replace(/\s+/g,' ').slice(0,150));}
-   if(!r.ok)throw new Error('PVblink: HTTP '+r.status+' '+(j.message||j.error||'').toString().slice(0,150));return j.data??j;},
+   if(!r.ok)throw new Error('PVblink: HTTP '+r.status+' '+String(j.error?.message||j.message||(typeof j.error==='string'?j.error:JSON.stringify(j))).slice(0,180));return j.data??j;},
   plants:null,plantsAt:0,
   // ONE call returns every plant of the dealer account
   async listAll(){const d=await this.get('/plant/s/list');const l=Array.isArray(d)?d:(d.list||d.plants||d.records||[]);this.plants=l;this.plantsAt=Date.now();return l;},
