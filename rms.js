@@ -65,7 +65,7 @@ const connectors={
     const today=num(d.today_energy??d.todayEnergy??d.eToday),total=num(d.total_energy??d.totalEnergy??d.eTotal);
     // Plant list (1 call for ALL plants, cached 10 min) – same list the Growatt portal shows
     let pl=null;try{if(!this.plCache||Date.now()-this.plCache.t>10*60e3){const m={};(await this.plants()).forEach(x=>m[this.pid(x)]=x);this.plCache={t:Date.now(),m};}pl=this.plCache.m[String(dev.plant_id)]||null;}catch(e){if(e.rate)throw e;}
-    if(!p&&pl){const v=toKw(num(pl.current_power??pl.currentPower));if(v)p=v;}
+    if(!p&&pl&&(((Date.now()/36e5)+5.5)%24)>=6.5&&(((Date.now()/36e5)+5.5)%24)<17.5){const v=toKw(num(pl.current_power??pl.currentPower));if(v)p=v;} // plant list is cached – not used after sunset
     // Device list (cached 30 min per plant) – serials, type and the "lost" flag when Growatt sends it
     this.dlCache=this.dlCache||{};let dc=this.dlCache[dev.plant_id];
     if(!dc||Date.now()-dc.t>30*60e3){try{dc={t:Date.now(),l:this.list(await this.get(`/device/list?plant_id=${dev.plant_id}&page=1&perpage=100`),'devices','device_list','list')};this.dlCache[dev.plant_id]=dc;}catch(e){if(e.rate)throw e;dc=dc||{l:[]};}}
@@ -146,6 +146,9 @@ const connectors={
    await Promise.all(Array.from({length:Math.min(n,todo.length)},async()=>{while(!stop&&i<todo.length){const rec=todo[i++];if(Date.now()-t0>maxMs){complete=false;return;}
     try{const d=await this.get(`/plant/s/detail/${rec.plant_id}/${rec.logger_serial}`);rec.raw_detail=d;rec.phone=d.phone||null;rec.address=d.address||null;}catch(e){if(e.rate){stop=true;complete=false;}}}}));
    out.forEach(r=>delete r._new);return{list:out,complete};},
+  async dayHistory(dev,day){const logger=dev?.logger_serial||dev?.serial;const pid=dev?.plant_id||await this.plantId(logger);if(!pid||!logger)return[];const [y,m,dd]=day.split('-').map(Number);
+   const r=await this.get(`/plant/s/production/detail/${encodeURIComponent(pid)}/${encodeURIComponent(logger)}/day?year=${y}&month=${m}&day=${dd}`);const l=Array.isArray(r)?r:Array.isArray(r?.data)?r.data:(r?.data?.list||r?.list||[]);
+   return l.map(x=>({time:new Date(+x.createdOn+5.5*36e5).toISOString().slice(0,19).replace('T',' '),production:x.production})).sort((a,b)=>a.time<b.time?-1:1);}, // 5-min AC power (kW) for any past day
   async fetchDevice(sn,dev,plantRow){const logger=dev?.logger_serial||sn;const pid=dev?.plant_id||await this.plantId(logger);let d;
    try{d=await this.get(`/plant/s/live/${pid}/${logger}`);}
    catch(e){if(e.rate)throw e;const p=plantRow||(this.plants||[]).find(x=>String(x.id)===String(pid));
