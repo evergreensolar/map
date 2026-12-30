@@ -13,12 +13,12 @@ const connectors={
   base(){let b=(E('GROWATT_BASE')||'https://openapi.growatt.com/v1').trim().replace(/\/+$/,'');if(!/\/v1$/.test(b))b+='/v1';return b;},
   lastRaw:null,
   lastCall:0,
-  async get(path,retry=1){let r,txt;const gap=+(E('GROWATT_GAP_MS')||1500),w=this.lastCall+gap-Date.now();if(w>0)await sleep(w);this.lastCall=Date.now(); // Growatt blocks fast callers (error_frequently_access)
-   try{r=await fetch(this.base()+path,{headers:{token:String(E('GROWATT_TOKEN')).trim()},signal:AbortSignal.timeout(25000)});txt=await r.text();}
+  async get(path,retry=1,post=false){let r,txt;const gap=+(E('GROWATT_GAP_MS')||1500),w=this.lastCall+gap-Date.now();if(w>0)await sleep(w);this.lastCall=Date.now(); // Growatt blocks fast callers (error_frequently_access)
+   try{const [pp,qs]=path.split('?');r=await fetch(this.base()+(post?pp:path),post?{method:'POST',headers:{token:String(E('GROWATT_TOKEN')).trim(),'Content-Type':'application/x-www-form-urlencoded'},body:qs||'',signal:AbortSignal.timeout(25000)}:{headers:{token:String(E('GROWATT_TOKEN')).trim()},signal:AbortSignal.timeout(25000)});txt=await r.text();}
    catch(e){throw new Error('Growatt: cannot reach '+this.base()+' ('+(e.name==='TimeoutError'?'timeout':e.message)+')');}
-   let j;try{j=JSON.parse(txt);}catch(e){throw new Error('Growatt: HTTP '+r.status+', not JSON: '+txt.replace(/\s+/g,' ').slice(0,200));}
+   let j;try{j=JSON.parse(txt);}catch(e){const t=(txt.match(/<title>([^<]*)<\/title>/i)||[])[1];const er=new Error('Growatt: HTTP '+r.status+(t?' ('+t.replace(/^HTTP Status \d+\s*[–-]\s*/,'')+')':', not JSON: '+txt.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,120)));er.status=r.status;throw er;}
    this.lastRaw=j;const code=j.error_code!=null?+j.error_code:0;
-   if(code===10012&&retry>0){await sleep(8000);return this.get(path,retry-1);} // error_frequently_access
+   if(code===10012&&retry>0){await sleep(8000);return this.get(path,retry-1,post);} // error_frequently_access
    if(code===10012){const e=new Error('Growatt: rate limit (error_frequently_access) – will retry next round');e.rate=true;throw e;}
    if(code!==0){const hint={10011:' (token wrong, or account is on another Growatt server – check GROWATT_BASE)',10012:' (too many requests – Growatt rate limit, try again in a few minutes)'}[code]||'';
     throw new Error('Growatt '+code+': '+(j.error_msg||'error')+hint);}
@@ -53,7 +53,7 @@ const connectors={
    let devs=[];try{devs=dev.plant_id?this.list(await this.get(`/device/list?plant_id=${dev.plant_id}&page=1&perpage=100`),'devices','device_list','list'):[];}catch(e){if(e.rate)throw e;errs.push('device/list: '+e.message);}
    const x0=devs.find(v=>(v.device_sn??v.deviceSn??v.sn)===dev.serial)||devs[0]||{device_sn:dev.serial};const sn=x0.device_sn??x0.deviceSn??x0.sn,t=+x0.type;
    const eps=t===7?['/device/tlx/tlx_data?tlx_sn=']:t===4?['/device/max/max_data?max_sn=']:t===1?['/device/inverter/data?device_sn=']:['/device/tlx/tlx_data?tlx_sn=','/device/inverter/data?device_sn='];
-   for(const ep of eps){let got=0;try{for(let page=1;page<=6;page++){const d=await this.get(`${ep}${encodeURIComponent(sn)}&start_date=${day}&end_date=${day}&page=${page}&perpage=100`);
+   for(const ep of eps){let got=0;try{for(let page=1;page<=6;page++){const u=`${ep}${encodeURIComponent(sn)}&start_date=${day}&end_date=${day}&page=${page}&perpage=100`;let d;try{d=await this.get(u);}catch(e){if(e.status!==405)throw e;d=await this.get(u,1,true);}
       const l=this.list(d,'datas','data','list','tlx_data','inverter_data','max_data');l.forEach(r=>put(r,r.time||r.calendar?.time||r.lastUpdateTimeText||Object.values(r).find(v=>typeof v==='string'&&/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(v))));got+=l.length;if(l.length<100)break;}
      if(got)break;errs.push(ep.split('?')[0]+': empty');}catch(e){if(e.rate)throw e;errs.push(ep.split('?')[0]+': '+e.message);}}
    const out=Object.values(byT).sort((a,b)=>a.time<b.time?-1:1);out.notes=errs;if(!out.length)throw new Error('Growatt sent no history for '+day+' ('+errs.join('; ').slice(0,300)+')');return out;},
