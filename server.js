@@ -432,7 +432,9 @@ async function zdict(vendor,sampleJson){if(ZD[vendor])return ZD[vendor];let r=aw
  return r?(ZD[vendor]={id:r.id,dict:Buffer.from(r.dict)}):null;}
 const zByIdCache={};async function unzipRaw(buf,dictId){if(!buf)return null;let d=zByIdCache[dictId];if(!d){const r=await one('SELECT dict FROM rms_zdict WHERE id=?',[dictId]);d=zByIdCache[dictId]=r?Buffer.from(r.dict):Buffer.alloc(0);}
  try{return JSON.parse(zlib.inflateRawSync(Buffer.from(buf),{dictionary:d}).toString());}catch(e){return null;}}
-async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_since||now()):null;const raw=r.raw?JSON.stringify(r.raw).slice(0,200000):null;
+async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_since||now()):null;
+ if(d.brand==='GROWATT'&&r.raw&&!r.raw.inverter_live){try{const old=d.raw_live?JSON.parse(d.raw_live):(await one('SELECT raw_live FROM rms_devices WHERE id=?',[d.id]).then(x=>x&&x.raw_live?JSON.parse(x.raw_live):null));if(old&&old.inverter_live){r.raw={...r.raw,inverter_live:old.inverter_live,inverter_live_from:old.inverter_live_from||old.at||'earlier'};}}catch(e){}}
+ if(d.brand==='GROWATT'&&r.raw&&r.raw.inverter_live&&!r.raw.inverter_live_from)r.raw.at=now();const raw=r.raw?JSON.stringify(r.raw).slice(0,200000):null;
  let z=null,zid=null;if(raw){const zd=await zdict(d.brand,raw);if(zd){z=zlib.deflateRawSync(raw,{level:9,dictionary:zd.dict});zid=zd.id;}}
  await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=COALESCE(?,total_kwh),online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=?,raw_live=COALESCE(?,raw_live),inverter_sn=COALESCE(?,inverter_sn) WHERE id=?',
   [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,r.keepLive?null:raw,r.inverter_sn||null,d.id]); // keepLive: offline reply has no live fields – keep the last full reading
