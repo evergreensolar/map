@@ -288,6 +288,19 @@ app.post('/api/erp-pull/run',auth(['admin']),W(async(req,res)=>{const r=await er
 app.post('/api/rms/test/:brand',auth(['admin']),W(async(req,res)=>{const c=RMS.connectors[req.params.brand];if(!c)return res.status(404).json({error:'unknown'});
  try{if(!RMS.configured(req.params.brand))throw new Error('credentials not set');let msg='Connected';if(c.testInfo)msg=await c.testInfo();else if(c.token)await c.token();res.json({ok:true,message:msg});}catch(e){res.json({ok:false,message:e.message});}}));
 app.get('/api/rms/brands',auth(),(req,res)=>res.json(RMS.BRANDS.map(b=>({brand:b,configured:RMS.configured(b),can_import:!!RMS.connectors[b].discover}))));
+// One day of 5-minute readings with every numeric field (for the multi-line chart with tick boxes)
+app.get('/api/rms/devices/:id/series',auth(),W(async(req,res)=>{const d=await one('SELECT id,serial FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).json({error:'not found'});
+ const day=/^\d{4}-\d{2}-\d{2}$/.test(req.query.date||'')?req.query.date:istDay();const a=new Date(Date.parse(day+'T00:00:00+05:30')).toISOString(),b=new Date(Date.parse(day+'T00:00:00+05:30')+864e5).toISOString();
+ const rows=await q('SELECT at,power_kw,today_kwh,raw_z,dict_id,raw FROM rms_samples WHERE serial=? AND at>=? AND at<? ORDER BY at',[d.serial,a,b]);
+ const flat=(o,p='',out={})=>{for(const [k,v] of Object.entries(o||{})){if(['devices','plant_list_entry','decision','power_from','activePower','powerGenerationForTheDay','dailyProduction','production','today_energy','current_power'].includes(k))continue;/* already in power_kw / today_kwh */const n=p&&!['plant_data','inverter_live'].includes(p)?p+'.'+k:k;
+  if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,k,out);else{const x=parseFloat(String(v).replace('%',''));if(isFinite(x)&&!/date|time|on$|serial|number|version|sn$|id$/i.test(k))out[n]=x;}}return out;};
+ const pts=[];for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
+  pts.push({t:new Date(Date.parse(r.at)+5.5*36e5).toISOString().slice(11,16),power_kw:r.power_kw,today_kwh:r.today_kwh,...flat(raw)});}
+ const keys={};pts.forEach(p=>Object.entries(p).forEach(([k,v])=>{if(k==='t'||typeof v!=='number')return;const s=keys[k]||(keys[k]={min:v,max:v});s.min=Math.min(s.min,v);s.max=Math.max(s.max,v);}));
+ res.json({day,points:pts,keys:Object.entries(keys).map(([k,s])=>({k,min:s.min,max:s.max,constant:s.min===s.max}))});}));
+// Daily bars of one month for one inverter
+app.get('/api/rms/devices/:id/month',auth(),W(async(req,res)=>{const d=await one('SELECT serial FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).json({error:'not found'});
+ const m=/^\d{4}-\d{2}$/.test(req.query.m||'')?req.query.m:istDay().slice(0,7);res.json({month:m,days:await q('SELECT day,kwh FROM rms_daily WHERE serial=? AND day LIKE ? ORDER BY day',[d.serial,m+'%'])});}));
 // 5-minute history of one inverter with EVERY field the company sent (CSV, for Excel / later customer reports)
 app.get('/api/rms/devices/:id/samples.csv',auth(),W(async(req,res)=>{const d=await one('SELECT id,serial,brand FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).end();
  const days=Math.min(+(req.query.days||7),90),from=new Date(Date.now()-days*864e5).toISOString();
@@ -460,9 +473,12 @@ async function pollPvblink(force=false){if(pvbRunning)return null;await loadSett
 // Retention: 5-minute readings kept 90 days (full raw JSON 7 days); daily / monthly / yearly totals kept forever.
 // Deletes run in small batches so the table is never locked for long, even with crores of rows.
 const KEEP_SAMPLES=()=>+(process.env.SAMPLE_KEEP_DAYS||90),KEEP_RAW=()=>+(process.env.RAW_KEEP_DAYS||90);
+async function compressOldRaw(){const brand={};(await q('SELECT serial,brand FROM rms_devices')).forEach(x=>brand[x.serial]=x.brand);
+ for(let round=0;round<50;round++){const rows=await q('SELECT id,serial,raw FROM rms_samples WHERE raw IS NOT NULL LIMIT 2000');if(!rows.length)break;
+  for(const r of rows){const zd=await zdict(brand[r.serial]||'OTHER',r.raw);await q('UPDATE rms_samples SET raw_z=?,dict_id=?,raw=NULL WHERE id=?',[zlib.deflateRawSync(r.raw,{level:9,dictionary:zd.dict}),zd.id,r.id]);}}}
 async function pruneSamples(){const rawCut=new Date(Date.now()-KEEP_RAW()*864e5).toISOString(),cut=new Date(Date.now()-KEEP_SAMPLES()*864e5).toISOString();let n=0,r;
  if(KEEP_RAW()<KEEP_SAMPLES())do{r=await q('UPDATE rms_samples SET raw=NULL,raw_z=NULL WHERE raw_z IS NOT NULL AND at<? LIMIT 20000',[rawCut]);}while(r.affectedRows===20000);
- do{r=await q('UPDATE rms_samples SET raw=NULL WHERE raw IS NOT NULL LIMIT 20000');}while(r.affectedRows===20000); // old uncompressed rows
+await compressOldRaw(); // rows saved by the older version: compress them, never throw the data away
  do{r=await q('DELETE FROM rms_samples WHERE at<? LIMIT 20000',[cut]);n+=r.affectedRows;}while(r.affectedRows===20000);return n;}
 // Monthly and yearly generation per inverter, rebuilt every night from rms_daily
 async function rollupTotals(full){const from=full?'0000-00-00':(()=>{const t=new Date(Date.now()+5.5*36e5);t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()-1);return t.toISOString().slice(0,10);})();

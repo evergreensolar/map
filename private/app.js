@@ -206,14 +206,15 @@ async function dev(id){const r=await api('/api/rms/devices/'+id+'/history');if(r
   <div><b>${avg?avg.toFixed(1):'–'}</b><span>Avg kWh/day</span></div><div><b>${best?best.toFixed(1):'–'}</b><span>Best day</span></div><div><b>${month?Math.round(month):'–'}</b><span>Last 30 days</span></div></div>
  ${(r.flags||[]).length?`<h4>Suspicious – please check</h4>${r.flags.map(f=>`<div><span class="flag ${f.lvl}">${esc(f.t)}</span></div>`).join('')}`:'<h4>Checks</h4><p class="small">Nothing suspicious in the latest data ✓</p>'}
  ${(()=>{const t=days[days.length-1];return t&&(t.peak_kw||t.first_power_at)?`<p class="small">Today: peak <b>${f2(t.peak_kw,2)} kW</b>${t.peak_at?' at '+t.peak_at:''} · running ${t.first_power_at||'–'} → ${t.last_power_at||'–'}${t.temp_max!=null?' · max temp '+f2(t.temp_max)+' °C':''}${t.grid_v_min!=null?' · grid '+f2(t.grid_v_min)+'–'+f2(t.grid_v_max)+' V':''}</p>`:'';})()}
- <h4>Last 30 days</h4><div class="chart">${days.length?`<svg viewBox="0 0 ${W} ${H}" width="100%">${ax}${bars}${peers}${lbl}</svg><div class="sub" style="padding:4px 2px 6px">Bars: <span style="color:#38f0c8">normal</span> · <span style="color:#ffad3b">dusty</span> · <span style="color:#ff5d6c">low</span> · <span style="color:#7f9aa3">cloudy day</span> &nbsp; Dots: nearby systems (same size)</div>`:'<p class="small">No daily history yet – it builds up automatically every day.</p>'}</div>
+ <h4>Energy flow</h4>${devFlow(d)}
+ <h4>Generation</h4><div id="dCharts"></div>
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="mini" onclick="rOne(${d.id},this)">↻ Refresh now</button><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=7">⬇ 5-min data (7 days)</a><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=90">⬇ 90 days</a><button class="mini" onclick="rTest(${d.id})">Test now (raw reply)</button>${['admin','manager'].includes(ME.role)?`<button class="mini" onclick="rEdit(${d.id},'${d.project_ext_id||''}')">Link to project</button><button class="mini" onclick="warranty('${d.serial}',${!d.no_alerts}).then(()=>dev(${d.id}))">${d.no_alerts?'Alerts on':'Warranty off'}</button>`:''}</div>
  ${(r.months||[]).length?`<h4>Monthly & yearly generation</h4><div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><table class="pp">${r.months.map(m=>`<tr><td>${m.month}</td><td><b>${f2(m.kwh,0)} kWh</b></td><td class="sub">${m.days} days</td></tr>`).join('')}</table><table class="pp">${(r.years||[]).map(y=>`<tr><td>${y.year}</td><td><b>${f2(y.kwh/1000,2)} MWh</b></td></tr>`).join('')}</table></div>`:''}
  ${(()=>{const sec=[['Live data (latest)',d.raw_live],['Plant list row',d.raw_plant],['Plant detail',d.raw_detail]].map(([t,v])=>{let o=null;try{o=v?JSON.parse(v):null;}catch(_){}if(!o||typeof o!=='object')return'';const k=Object.keys(o);
   return `<details class="pmore"><summary>${t} – ${k.length} fields</summary><table class="pp">${k.map(n=>`<tr><td>${esc(n)}</td><td>${esc(typeof o[n]==='object'?JSON.stringify(o[n]):o[n])}</td></tr>`).join('')}</table></details>`;}).join('');
   return sec?`<h4>All data from the inverter cloud</h4>${sec}`:'';})()}
  <h4>Alert history</h4>${r.alerts.length?r.alerts.map(a=>`<div class="tgrp"><b style="color:${ATYPE[a.type]||'var(--ink)'}">${ANAME[a.type]||a.type}</b> <span class="pill ${a.status==='OPEN'?'p-bad':'p-ok'}">${a.status}</span><div class="sub">${a.message||''}</div><div class="sub">${new Date(a.opened_at).toLocaleString('en-IN')}${a.resolved_at?' → '+new Date(a.resolved_at).toLocaleString('en-IN')+' ('+(a.resolved_by||'')+')':''}${a.engineer?' · Engineer: '+a.engineer:''}</div></div>`).join(''):'<p class="small">No alerts so far 🎉</p>'}`;
- $('drawer').classList.add('open');}
+ $('drawer').classList.add('open');devCharts(d);}
 // ---------- Data check (what arrived from ERP / Excel) ----------
 async function dataStatus(){const d=await api('/api/data-status');if(d.error){$('dataStatus').innerHTML='';return;}
  const card=(t,x)=>`<div class="gauge"><div><div class="gv">${x.n}</div><div class="gl">${t}</div><div class="sub" style="color:${x.n-x.located?'var(--amber)':'var(--ok)'}">${x.located||0} on map${x.n-x.located?` · ${x.n-x.located} no location`:''}</div></div></div>`;
@@ -299,3 +300,74 @@ function rCompanyMode(){const on=!!RB;$('rOverview').style.display=on?'none':'';
  $('rCompanyHead').innerHTML=`<div class="chead"><button class="mini" onclick="rBack()">← All companies</button><h3>${BNAME[RB]||RB}</h3>${b.configured?'<span class="pill p-ok">connected</span>':'<span class="pill p-wait">key not set</span>'}
   <span class="small">${l.length} inverters · ${l.filter(x=>x.project_ext_id).length} mapped to ERP · ${sus} suspicious</span>
   <span style="margin-left:auto">${b.configured&&b.can_import&&['admin','manager'].includes(ME.role)?`<button class="mini" onclick="discover('${RB}',this)">Import all plants now</button>`:''}${b.configured&&ME.role==='admin'?`<button class="mini" onclick="connTest('${RB}')">Test</button>`:''}<button class="mini" onclick="rRefresh()">↻ Refresh all</button></span></div>`;}
+
+// ---------- Energy flow picture: roof solar -> DB / busbar -> grid; home load unknown without CT ----------
+function devFlow(d){const p=+d.last_power_kw||0,on=p>0,st=rState(d)[1];let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}
+ const exp=raw.actualExportPower!=null&&+raw.actualExportPower>0?+raw.actualExportPower:null; // only if the inverter has a CT / meter
+ const anim=on?'class="flowline on"':'class="flowline"';
+ return `<div class="flow"><svg viewBox="0 0 520 250" width="100%">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(62,199,255,.15)"/><stop offset="1" stop-color="rgba(62,199,255,0)"/></linearGradient></defs>
+  <rect x="0" y="0" width="520" height="250" fill="url(#sky)" rx="12"/>
+  <circle cx="40" cy="38" r="16" fill="${on?'#ffc34d':'#7f9aa3'}" opacity="${on?1:.4}"/>${on?'<g stroke="#ffc34d" stroke-width="2" opacity=".7"><line x1="40" y1="12" x2="40" y2="4"/><line x1="66" y1="38" x2="74" y2="38"/><line x1="58" y1="20" x2="64" y2="14"/><line x1="58" y1="56" x2="64" y2="62"/></g>':''}
+  <!-- house -->
+  <polygon points="90,110 170,60 250,110" fill="none" stroke="var(--muted)" stroke-width="2"/>
+  <rect x="104" y="110" width="132" height="100" fill="none" stroke="var(--muted)" stroke-width="2"/>
+  <rect x="160" y="160" width="24" height="50" fill="none" stroke="var(--muted)" stroke-width="2"/>
+  <g transform="translate(118,70) skewY(-31)"><rect width="78" height="26" fill="#1565c0" stroke="#90caf9" stroke-width="1.5" rx="2"/><line x1="26" y1="0" x2="26" y2="26" stroke="#90caf9"/><line x1="52" y1="0" x2="52" y2="26" stroke="#90caf9"/><line x1="0" y1="13" x2="78" y2="13" stroke="#90caf9"/></g>
+  <text x="300" y="40" text-anchor="middle" font-size="15" font-weight="700" style="fill:${on?'var(--neon)':'var(--muted)'}">${f2(p,2)} kW</text><text x="300" y="56" text-anchor="middle" font-size="10" style="fill:var(--muted)">solar power now</text>
+  <text x="170" y="236" text-anchor="middle" font-size="11" style="fill:var(--muted)">Solar · today ${f2(d.today_kwh)} kWh</text>
+  <!-- solar -> DB -->
+  <path d="M200 84 L330 84 L330 150" ${anim} fill="none"/>
+  <!-- DB box -->
+  <rect x="300" y="150" width="60" height="44" rx="6" fill="var(--card)" stroke="var(--neon)" stroke-width="2"/><text x="330" y="170" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--ink)">DB /</text><text x="330" y="183" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--ink)">busbar</text>
+  <!-- DB -> grid -->
+  <path d="M360 172 L430 172" ${exp!=null?anim:'class="flowline unknown"'} fill="none"/>
+  <!-- grid tower -->
+  <g stroke="var(--muted)" stroke-width="2" fill="none"><path d="M450 205 L470 110 L490 205"/><path d="M458 165 L482 165 M462 140 L478 140 M444 118 L496 118"/></g>
+  <text x="470" y="100" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--ink)">Grid</text>
+  <text x="395" y="162" text-anchor="middle" font-size="12" font-weight="700" style="fill:${exp!=null?'var(--neon)':'var(--amber)'}">${exp!=null?f2(exp,2)+' kW':'?'}</text>
+  <!-- DB -> home load -->
+  <path d="M300 185 L236 185" class="flowline unknown" fill="none"/>
+  <text x="268" y="178" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--amber)">?</text>
+  <text x="170" y="140" text-anchor="middle" font-size="10" style="fill:var(--muted)">Home load</text><text x="170" y="153" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--amber)">? kW</text>
+  <text x="470" y="225" text-anchor="middle" font-size="10" style="fill:var(--muted)">to / from grid: ?</text>
+  <text x="330" y="214" text-anchor="middle" font-size="10" style="fill:var(--muted)">Inverter: ${st}</text>
+ </svg><div class="sub">No CT / energy meter on this system, so the home load and the power going to the grid are not known (<b style="color:var(--amber)">?</b>). Solar power and daily generation are measured by the inverter.</div></div>`;}
+// ---------- Charts: Day (5-min lines with tick boxes) / Month / Year / Total ----------
+const SLAB={power_kw:'AC power (kW)',activePower:'AC power (kW)',apparentPower:'Apparent power (kVA)',reactivePower:'Reactive power (kvar)',gridPower:'Grid power (kW)',today_kwh:'Today (kWh)',powerGenerationForTheDay:'Today (kWh)',
+ pv1Voltage:'MPPT1 voltage (V)',pv1Amp:'MPPT1 current (A)',pv1Power:'MPPT1 power (kW)',pv2Voltage:'MPPT2 voltage (V)',pv2Amp:'MPPT2 current (A)',pv2Power:'MPPT2 power (kW)',pv3Voltage:'MPPT3 voltage (V)',pv3Amp:'MPPT3 current (A)',pv3Power:'MPPT3 power (kW)',
+ vpv1:'MPPT1 voltage (V)',ipv1:'MPPT1 current (A)',ppv1:'MPPT1 power (W)',vpv2:'MPPT2 voltage (V)',ipv2:'MPPT2 current (A)',ppv2:'MPPT2 power (W)',pac:'AC power (W)',
+ gridVoltage:'Grid voltage (V)',gridHz:'Grid frequency (Hz)',gridAmp:'Grid current (A)',aphaseGridVoltage:'Grid V phase A',bphaseGridVoltage:'Grid V phase B',cphaseGridVoltage:'Grid V phase C',vacr:'Grid voltage (V)',fac:'Grid frequency (Hz)',iacr:'Grid current (A)',
+ inverterTemperature:'Inverter temperature (°C)',heatSinkTemperature:'Heat-sink temperature (°C)',temperature:'Inverter temperature (°C)',iso:'Insulation (MΩ)',gfciRms:'Leakage (mA)',dciValue:'DC injection (mA)',statusPfValue:'Power factor'};
+for(let i=1;i<=6;i++){SLAB['st'+i+'Voltage']=`String ${i} voltage (V)`;SLAB['st'+i+'Current']=`String ${i} current (A)`;}
+const sGroup=k=>/pv\d|ppv|vpv|ipv|mppt/i.test(k)?'MPPT / PV':/^st\d|string/i.test(k)?'Strings':/grid|vac|fac|iac|phase/i.test(k)?'Grid':/temp|heat/i.test(k)?'Temperature':/power|pac|kw|kwh|generation|production/i.test(k)?'Power & energy':'Other';
+const SCOL=['#38f0c8','#ffc34d','#3ec7ff','#ff5d6c','#b388ff','#69f0ae','#ff80ab','#ffab40','#40c4ff','#eeff41'];
+let DC={id:0,tab:'day',date:'',sel:null,data:null};
+async function devCharts(d){DC={id:d.id,tab:'day',date:new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),month:new Date(Date.now()+5.5*36e5).toISOString().slice(0,7),sel:DC.sel||['power_kw'],data:null,dev:d};dcDraw();}
+async function dcDraw(){const el=$('dCharts');if(!el)return;const tabs=[['day','Day'],['month','Month'],['year','Year'],['total','Total']];
+ const head=`<div class="dctabs">${tabs.map(([k,t])=>`<button class="mini ${DC.tab===k?'on':''}" onclick="DC.tab='${k}';dcDraw()">${t}</button>`).join('')}
+  ${DC.tab==='day'?`<input type="date" value="${DC.date}" onchange="DC.date=this.value;DC.data=null;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:DC.tab==='month'?`<input type="month" value="${DC.month}" onchange="DC.month=this.value;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:''}</div>`;
+ if(DC.tab==='day'){if(!DC.data||DC.data.day!==DC.date){el.innerHTML=head+'<p class="small">Loading…</p>';DC.data=await api(`/api/rms/devices/${DC.id}/series?date=${DC.date}`);}
+  const D=DC.data,keys=D.keys.filter(k=>!k.constant);if(!D.points.length){el.innerHTML=head+'<p class="small">No 5-minute readings for this day.</p>';return;}
+  DC.sel=DC.sel.filter(k=>keys.some(x=>x.k===k));if(!DC.sel.length)DC.sel=[keys.find(x=>x.k==='power_kw')?.k||keys[0]?.k].filter(Boolean);
+  const groups={};keys.forEach(k=>(groups[sGroup(k.k)]=groups[sGroup(k.k)]||[]).push(k));
+  el.innerHTML=head+`<div class="chart" id="dcPlot">${dcLine(D.points,DC.sel)}</div><div id="dcTip" class="sub" style="min-height:18px"></div>
+   <div class="dcsel">${['Power & energy','MPPT / PV','Strings','Grid','Temperature','Other'].filter(g=>groups[g]).map(g=>`<div><div class="ar">${g}</div>${groups[g].map(k=>{const i=DC.sel.indexOf(k.k);return `<label><input type="checkbox" ${i>=0?'checked':''} onchange="dcToggle('${k.k}')"><span style="color:${i>=0?SCOL[i%SCOL.length]:'inherit'}">${SLAB[k.k]||k.k}</span> <span class="sub">${f2(k.min,1)}–${f2(k.max,1)}</span></label>`;}).join('')}</div>`).join('')}</div>`;
+  const svg=$('dcPlot').querySelector('svg');if(svg)svg.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*600,i=Math.max(0,Math.min(D.points.length-1,Math.round((x-40)/(560)*(D.points.length-1)))),pt=D.points[i];
+   $('dcTip').innerHTML=`<b>${pt.t}</b> · `+DC.sel.map((k,j)=>`<span style="color:${SCOL[j%SCOL.length]}">${SLAB[k]||k}: <b>${pt[k]??'–'}</b></span>`).join(' · ');const ln=svg.querySelector('#dcCur');if(ln){const X=40+i/(Math.max(1,D.points.length-1))*560;ln.setAttribute('x1',X);ln.setAttribute('x2',X);ln.style.display='';}});
+  return;}
+ if(DC.tab==='month'){const r=await api(`/api/rms/devices/${DC.id}/month?m=${DC.month}`);el.innerHTML=head+dcBars(r.days.map(x=>({l:x.day.slice(8),v:+x.kwh||0})),'kWh per day');return;}
+ const h=await api(`/api/rms/devices/${DC.id}/history`);
+ if(DC.tab==='year'){const y=new Date().getFullYear(),m=(h.months||[]).filter(x=>x.month.startsWith(String(y))).reverse();el.innerHTML=head+dcBars(m.map(x=>({l:x.month.slice(5),v:+x.kwh||0})),`kWh per month (${y})`);return;}
+ el.innerHTML=head+dcBars((h.years||[]).slice().reverse().map(x=>({l:String(x.year),v:(+x.kwh||0)/1000})),'MWh per year');}
+function dcToggle(k){const i=DC.sel.indexOf(k);if(i>=0)DC.sel.splice(i,1);else DC.sel.push(k);dcDraw();}
+// each selected line is scaled to its own range (different units), the tooltip shows real values
+function dcLine(P,sel){const W=600,H=220,x0=40,w=560,y0=14,h=176,n=Math.max(1,P.length-1),X=i=>x0+i/n*w;
+ const lines=sel.map((k,j)=>{const v=P.map(p=>p[k]).filter(x=>typeof x==='number');if(!v.length)return'';const mn=Math.min(0,...v),mx=Math.max(...v)||1,Y=x=>y0+h-(x-mn)/((mx-mn)||1)*h;
+  const d=P.map((p,i)=>typeof p[k]==='number'?`${X(i).toFixed(1)},${Y(p[k]).toFixed(1)}`:null).filter(Boolean).join(' ');
+  return `<polyline points="${d}" fill="none" stroke="${SCOL[j%SCOL.length]}" stroke-width="2" stroke-linejoin="round"/>${j===0?`<polygon points="${x0},${y0+h} ${d} ${X(P.length-1)},${y0+h}" fill="${SCOL[0]}" opacity=".12"/>`:''}`;}).join('');
+ const ticks=[0,.25,.5,.75,1].map(f=>{const i=Math.round(f*n);return `<text x="${X(i)}" y="${H-8}" text-anchor="middle" font-size="10" style="fill:var(--muted)">${P[i]?.t||''}</text>`;}).join('');
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="cursor:crosshair">${[0,.5,1].map(f=>`<line x1="${x0}" x2="${x0+w}" y1="${y0+h-f*h}" y2="${y0+h-f*h}" stroke="rgba(127,154,163,.18)"/>`).join('')}${lines}${ticks}<line id="dcCur" y1="${y0}" y2="${y0+h}" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/></svg>`;}
+function dcBars(rows,unit){if(!rows.length)return '<p class="small">No data yet.</p>';const W=600,H=220,x0=40,w=556,y0=14,h=176,mx=Math.max(...rows.map(r=>r.v),1)*1.1,bw=w/rows.length;
+ return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" width="100%">${[0,.5,1].map(f=>`<line x1="${x0}" x2="${x0+w}" y1="${y0+h-f*h}" y2="${y0+h-f*h}" stroke="rgba(127,154,163,.18)"/><text x="4" y="${y0+h-f*h+4}" font-size="10" style="fill:var(--muted)">${f2(mx*f,0)}</text>`).join('')}
+  ${rows.map((r,i)=>{const bh=r.v/mx*h;return `<rect x="${(x0+i*bw+bw*.15).toFixed(1)}" y="${(y0+h-bh).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="var(--neon)" opacity=".85"><title>${r.l}: ${f2(r.v,2)}</title></rect>${rows.length<=31?`<text x="${(x0+i*bw+bw/2).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="9" style="fill:var(--muted)">${r.l}</text>`:''}`;}).join('')}</svg><div class="sub">${unit} · total ${f2(rows.reduce((a,r)=>a+r.v,0),1)}</div></div>`;}
