@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solar RMS tactical dashboard</title>
+<meta name="claude:search" content="A dark, tactical-game style remote monitoring dashboard for solar plants. Pick a plant, watch live kW, yield, lifetime energy and performance ratio, explore the power vs irradiance chart, click inverters for their telemetry and read a mission-log style fault feed. Sharp chamfered panels, crimson alerts and cyan power lines, like a shooter game HUD or SCADA screen.">
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0F1923;--bg2:#13212D;--ink:#ECE8E1;--mut:#8B978F;--red:#FF4655;--cy:#00E5FF;--em:#10B981;--ln:#2B3A4A;--amb:#F5B83D}
+*{box-sizing:border-box;min-width:0;border-radius:0!important}
+html,body{background:var(--bg);color:var(--ink)}
+body{margin:0;font:15px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;
+ background-image:linear-gradient(rgba(43,58,74,.35) 1px,transparent 1px),linear-gradient(90deg,rgba(43,58,74,.35) 1px,transparent 1px);background-size:48px 48px;background-position:-1px -1px}
+.disp{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.14em}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+/* chamfered panels with a 1px border: outer = border colour, inner = fill */
+.ch{--c:14px;position:relative;background:var(--ln);clip-path:polygon(0 0,calc(100% - var(--c)) 0,100% var(--c),100% 100%,var(--c) 100%,0 calc(100% - var(--c)));padding:1px}
+.ch>.in{background:var(--bg2);clip-path:inherit;height:100%}
+.ch.hot{background:linear-gradient(135deg,var(--red),var(--ln) 40%)}
+.ch.cy{background:linear-gradient(135deg,var(--cy),var(--ln) 45%)}
+/* crosshair markers */
+.xh{position:relative}
+.xh::before,.xh::after{content:'+';position:absolute;font:12px 'JetBrains Mono',monospace;color:var(--mut);line-height:1;pointer-events:none}
+.xh::before{top:6px;left:8px}.xh::after{bottom:6px;right:8px}
+.haz{background:repeating-linear-gradient(-45deg,var(--red) 0 6px,transparent 6px 12px);opacity:.9}
+.hazs{background:repeating-linear-gradient(-45deg,rgba(236,232,225,.08) 0 2px,transparent 2px 9px)}
+/* slanted hover fill */
+.sl{position:relative;overflow:hidden;isolation:isolate}
+.sl::before{content:'';position:absolute;inset:0;background:var(--red);transform:translateX(-110%) skewX(-20deg);transform-origin:left;transition:transform .28s cubic-bezier(.7,0,.2,1);z-index:-1}
+.sl:hover::before,.sl.on::before{transform:translateX(-5%) skewX(-20deg)}
+.sl.on{color:#0F1923}
+.sl.cyf::before{background:var(--cy)}
+.dot{width:8px;height:8px;display:inline-block;transform:rotate(45deg)}
+.glow-g{background:var(--em);box-shadow:0 0 10px var(--em)}.glow-r{background:var(--red);box-shadow:0 0 10px var(--red)}.glow-a{background:var(--amb);box-shadow:0 0 10px var(--amb)}.glow-c{background:var(--cy);box-shadow:0 0 10px var(--cy)}
+@keyframes pulse2{50%{opacity:.35}}.blink{animation:pulse2 1.4s steps(2) infinite}
+@keyframes feedin{from{transform:translateX(16px);opacity:0}to{transform:none;opacity:1}}.fi{animation:feedin .35s ease-out}
+.tip{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{font:600 11px 'Barlow Condensed',sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--mut);text-align:left;padding:8px 10px;border-bottom:1px solid var(--ln);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid rgba(43,58,74,.6);white-space:nowrap}
+tr.row{cursor:pointer;transition:background .15s}tr.row:hover{background:rgba(255,70,85,.07)}tr.row.sel{background:rgba(0,229,255,.08);box-shadow:inset 3px 0 0 var(--cy)}
+.recharts-cartesian-grid line{stroke:rgba(43,58,74,.7)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="boot" class="disp" style="padding:40px;color:#8B978F">Loading tactical display…</div>
+<div id="root"></div>
+<details class="mx-auto max-w-[1600px] px-4 pb-8 text-sm" style="color:var(--mut)">
+ <summary class="disp cursor-pointer py-2" style="letter-spacing:.14em">Sample data · paste your own plant JSON</summary>
+ <p class="mt-2">All plants, inverters and events on this page are made up. Paste a JSON array of plants in the same shape (name, kwp, inverters: [{sn, kw, model}]) and press Load.</p>
+ <textarea id="own" class="mono mt-2 w-full p-3" rows="5" style="background:#13212D;border:1px solid #2B3A4A;color:#ECE8E1;font-size:13px" placeholder='[{"name":"Plant Delta","kwp":30,"inverters":[{"sn":"GW-30K-001","kw":15,"model":"30K-TL3"},{"sn":"GW-30K-002","kw":15,"model":"30K-TL3"}]}]'></textarea>
+ <button id="ownBtn" class="disp mt-2 px-4 py-2" style="background:#FF4655;color:#0F1923;font-weight:700">Load</button> <span id="ownMsg" class="mono"></span>
+</details>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+<script>window.react=window.React;</script>
+<script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+<script src="https://unpkg.com/lucide-react@0.453.0/dist/umd/lucide-react.min.js"></script>
+<script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
+<script>
+{
+const {useState,useEffect,useMemo,useRef}=React;
+const html=htm.bind(React.createElement);
+const R=Recharts,L=LucideReact;
+const Ic=(n,p={})=>React.createElement(L[n]||L.Circle,{size:16,strokeWidth:2,...p});
+
+/* ---------- sample data (seeded, so it is the same on every load) ---------- */
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+let PLANTS=[
+ {name:'Plant Alpha',site:'Bankura · WB',kwp:49.5,inverters:[{sn:'INV-A01-7Q2K',kw:10,model:'10K-TL3'},{sn:'INV-A02-7Q2M',kw:10,model:'10K-TL3'},{sn:'INV-A03-8C1F',kw:10,model:'10K-TL3'},{sn:'INV-A04-8C1H',kw:10,model:'10K-TL3'},{sn:'INV-A05-9D4A',kw:9.5,model:'10K-TL3'}]},
+ {name:'Plant Beta',site:'South Dumdum · WB',kwp:24,inverters:[{sn:'INV-B01-3X9P',kw:8,model:'8K-TL3'},{sn:'INV-B02-3X9R',kw:8,model:'8K-TL3'},{sn:'INV-B03-4Y0A',kw:8,model:'8K-TL3'}]},
+ {name:'Plant Gamma',site:'Kalyani · WB',kwp:96,inverters:[...Array(8)].map((_,i)=>({sn:`INV-G0${i+1}-${(5120+i*37).toString(36).toUpperCase()}`,kw:12,model:'12K-TL3'}))}
+];
+const IST=()=>{const d=new Date(Date.now()+5.5*36e5);return{h:d.getUTCHours(),m:d.getUTCMinutes(),s:d.getUTCSeconds()};};
+const p2=n=>String(n).padStart(2,'0');
+const fmtT=m=>p2(Math.floor(m/60))+':'+p2(Math.round(m%60));
+const SUNRISE=5*60+50,SUNSET=17*60+5;
+function buildPlant(pl,pi){
+ const r=rng(pi*977+13),cloud=[...Array(60)].map(()=>r());
+ // irradiance W/m² every 15 min with passing clouds
+ const pts=[];for(let m=5*60+30;m<=18*60;m+=15){const x=(m-SUNRISE)/(SUNSET-SUNRISE);const clear=x<=0||x>=1?0:1000*Math.pow(Math.sin(Math.PI*x),1.25);const c=cloud[Math.floor((m-330)/15)%60];const dip=c>.82?0.55+0.3*c:c>.7?0.85:1;pts.push({m,t:fmtT(m),irr:Math.round(clear*dip)});}
+ const invs=pl.inverters.map((v,i)=>{const rr=rng(pi*131+i*17+5);const eff=0.80+0.12*rr(),fault=pi===0&&i===3?'warn':pi===2&&i===6?'off':'ok';
+  return{...v,eff,status:fault,temp0:38+rr()*6,str:Array.from({length:v.kw>=10?4:2},(_,k)=>({k,imb:k===1&&fault==='warn'?0.42:0.94+rr()*0.08})),idx:i};});
+ pts.forEach(p=>{let tot=0;invs.forEach(v=>{const on=v.status!=='off'||p.m<11*60;const kw=on?Math.min(v.kw,v.kw*1.06*(p.irr/1000)*v.eff*(v.status==='warn'?0.78:1)):0;p['i'+v.idx]=+kw.toFixed(2);tot+=kw;});p.kw=+tot.toFixed(2);});
+ // energy until each point
+ let e=0;pts.forEach((p,i)=>{if(i)e+=(p.kw+pts[i-1].kw)/2*0.25;p.e=+e.toFixed(1);});
+ const days=[...Array(30)].map((_,i)=>{const d=new Date(Date.now()-(29-i)*864e5);const k=0.55+0.45*rng(pi*7+i)();return{d:`${p2(d.getDate())}/${p2(d.getMonth()+1)}`,kwh:+(pl.kwp*4.6*k).toFixed(1),pr:+(74+k*12).toFixed(1)};});
+ const life=+(pl.kwp*1.45*(2+pi)).toFixed(1); // MWh
+ return{...pl,pts,invs,days,life};
+}
+let DATA=PLANTS.map(buildPlant);
+
+/* events for the mission log */
+const EV=[['crit','Grid overvoltage','AC L1 265.4 V > 260 V limit · output derated'],['ok','MPPT tracking optimal','All trackers within 3% of peak'],['warn','String current imbalance','PV2 at 42% of PV1 · check soiling / shading'],['info','Data logger heartbeat','Packet RTT 182 ms · 5-min sync OK'],['crit','Inverter offline','No telemetry for 15 min · comms lost'],['ok','Grid sync restored','Frequency 50.01 Hz · phase lock'],['warn','Inverter temperature high','Heat sink 68 °C · fan check advised'],['info','Daily report generated','Yield snapshot pushed to ERP'],['ok','Insulation check passed','ISO 1.8 MΩ ≥ 1.0 MΩ'],['warn','Low irradiance','Cloud cover · output below forecast']];
+function seedLog(plant){const r=rng(plant.name.length*31);const now=IST();let t=now.h*60+now.m;return[...Array(9)].map((_,i)=>{const e=EV[Math.floor(r()*EV.length)];t-=3+Math.floor(r()*24);const inv=plant.invs[Math.floor(r()*plant.invs.length)];return{id:plant.name+i,lvl:e[0],title:e[1],msg:e[2],src:inv.sn,at:fmtT(((t%1440)+1440)%1440)};});}
+
+/* ---------- small building blocks ---------- */
+const COL={ok:'#10B981',warn:'#F5B83D',crit:'#FF4655',info:'#00E5FF',off:'#FF4655'};
+const Panel=({children,className='',tone='',c=14})=>html`<div class=${'ch '+tone+' '+className} style=${{'--c':c+'px'}}><div class="in xh">${children}</div></div>`;
+const Badge=({tone='ok',children,blink})=>html`<span class="mono inline-flex items-center gap-2 px-2 py-1 text-[11px] font-bold tracking-wider" style=${{border:'1px solid '+COL[tone],color:COL[tone],background:COL[tone]+'14'}}><i class=${'dot '+(tone==='ok'?'glow-g':tone==='info'?'glow-c':tone==='warn'?'glow-a':'glow-r')+(blink?' blink':'')}></i>${children}</span>`;
+const Title=({children,right})=>html`<div class="flex items-center justify-between gap-3 px-4 pt-3 pb-2"><h2 class="disp text-[15px] font-bold flex items-center gap-2" style=${{letterSpacing:'.2em'}}><span class="inline-block w-3 h-3 haz"></span>${children}</h2>${right}</div>`;
+
+function Spark({data,k,color}){return html`<div style=${{height:38}}><${R.ResponsiveContainer} width="100%" height="100%"><${R.AreaChart} data=${data} margin=${{top:4,right:0,bottom:0,left:0}}>
+ <defs><linearGradient id=${'sp'+k} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color=${color} stop-opacity=".5"/><stop offset="1" stop-color=${color} stop-opacity="0"/></linearGradient></defs>
+ <${R.Area} type="linear" dataKey=${k} stroke=${color} strokeWidth=${1.5} fill=${'url(#sp'+k+')'} isAnimationActive=${false} dot=${false}/></${R.AreaChart}></${R.ResponsiveContainer}></div>`;}
+
+function Kpi({label,value,unit,sub,data,k,color,icon,tone}){return html`<${Panel} tone=${tone}><div class="p-4 pb-3">
+ <div class="flex items-center justify-between"><span class="disp text-[12px] font-semibold" style=${{color:'var(--mut)'}}>${label}</span><span style=${{color}}>${Ic(icon)}</span></div>
+ <div class="mt-1 flex items-baseline gap-2"><span class="mono text-[30px] font-bold leading-none" style=${{color:'var(--ink)'}}>${value}</span><span class="mono text-xs" style=${{color:'var(--mut)'}}>${unit}</span></div>
+ <div class="mono text-[11px] mt-1" style=${{color}}>${sub}</div>
+ <${Spark} data=${data} k=${k} color=${color}/></div></${Panel}>`;}
+
+function ChartTip({active,payload,label,sel}){if(!active||!payload||!payload.length)return null;const p=payload[0].payload;
+ return html`<div class="tip mono text-[12px] px-3 py-2" style=${{background:'rgba(15,25,35,.96)',border:'1px solid #FF4655',minWidth:190,boxShadow:'0 0 24px rgba(255,70,85,.25)'}}>
+  <div class="disp text-[13px] font-bold mb-1" style=${{color:'#FF4655',letterSpacing:'.18em'}}>T+ ${label}</div>
+  <div class="flex justify-between gap-4"><span style=${{color:'#8B978F'}}>${sel?'INV KW':'PLANT KW'}</span><b style=${{color:'#00E5FF'}}>${(sel?p['i'+sel.idx]:p.kw).toFixed(2)}</b></div>
+  <div class="flex justify-between gap-4"><span style=${{color:'#8B978F'}}>IRRAD W/M²</span><b style=${{color:'#F5B83D'}}>${p.irr}</b></div>
+  <div class="flex justify-between gap-4"><span style=${{color:'#8B978F'}}>YIELD → T</span><b style=${{color:'#ECE8E1'}}>${p.e} kWh</b></div></div>`;}
+
+function PowerChart({plant,sel,nowM}){
+ const data=plant.pts.map(p=>({...p,v:sel?p['i'+sel.idx]:p.kw,fut:p.m>nowM}));
+ const past=data.map(p=>({...p,v:p.m<=nowM?p.v:null,f:p.m>=nowM-15?p.v:null}));
+ return html`<div style=${{height:330}} class="px-2 pb-2"><${R.ResponsiveContainer} width="100%" height="100%"><${R.ComposedChart} data=${past} margin=${{top:10,right:14,bottom:0,left:0}}>
+  <defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#00E5FF" stop-opacity=".45"/><stop offset="1" stop-color="#00E5FF" stop-opacity="0"/></linearGradient>
+   <filter id="glow"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+  <${R.CartesianGrid} strokeDasharray="2 6" vertical=${true}/>
+  <${R.XAxis} dataKey="t" interval=${3} tick=${{fill:'#8B978F',fontSize:11,fontFamily:'JetBrains Mono'}} axisLine=${{stroke:'#2B3A4A'}} tickLine=${false}/>
+  <${R.YAxis} yAxisId="kw" tick=${{fill:'#00E5FF',fontSize:11,fontFamily:'JetBrains Mono'}} axisLine=${false} tickLine=${false} width=${44}/>
+  <${R.YAxis} yAxisId="irr" orientation="right" domain=${[0,1200]} tick=${{fill:'#F5B83D',fontSize:11,fontFamily:'JetBrains Mono'}} axisLine=${false} tickLine=${false} width=${44}/>
+  <${R.Tooltip} content=${html`<${ChartTip} sel=${sel}/>`} cursor=${{stroke:'#FF4655',strokeDasharray:'3 3'}}/>
+  <${R.Bar} yAxisId="irr" dataKey="irr" fill="#F5B83D" opacity=${0.16} barSize=${6} isAnimationActive=${false}/>
+  <${R.Area} yAxisId="kw" type="monotone" dataKey="v" stroke="#00E5FF" strokeWidth=${2.2} fill="url(#pg)" filter="url(#glow)" isAnimationActive=${false} connectNulls=${false} dot=${false} activeDot=${{r:4,fill:'#0F1923',stroke:'#FF4655',strokeWidth:2}}/>
+  <${R.Line} yAxisId="kw" type="monotone" dataKey="f" stroke="#00E5FF" strokeOpacity=${0.35} strokeDasharray="4 4" dot=${false} isAnimationActive=${false}/>
+  <${R.Line} yAxisId="irr" type="monotone" dataKey="irr" stroke="#F5B83D" strokeWidth=${1.2} dot=${false} isAnimationActive=${false}/>
+  <${R.ReferenceLine} yAxisId="kw" x=${fmtT(Math.round(nowM/15)*15)} stroke="#FF4655" strokeWidth=${1} label=${{value:'NOW',fill:'#FF4655',fontSize:10,position:'insideTopRight'}}/>
+ </${R.ComposedChart}></${R.ResponsiveContainer}></div>`;}
+
+function StatusBar({v}){const pct=v.status==='off'?0:Math.round(v.live/v.kw*100);const c=v.status==='off'?'#FF4655':v.status==='warn'?'#F5B83D':'#10B981';
+ return html`<div class="flex items-center gap-2"><div class="relative h-[8px] w-[90px]" style=${{background:'#1B2A38'}}><div class="h-full" style=${{width:pct+'%',background:c,boxShadow:'0 0 8px '+c}}></div><div class="absolute inset-0 hazs"></div></div><span class="mono text-[11px]" style=${{color:c}}>${pct}%</span></div>`;}
+
+function InvTable({plant,sel,setSel,nowP,compact}){
+ return html`<div class="scroll"><table class="mono text-[12.5px]"><thead><tr><th>Unit</th><th>Serial no.</th><th>Status</th><th>Output</th><th>DC V / A</th><th>AC V / A</th><th>Temp</th>${compact?null:html`<th>Model</th><th>Today</th>`}</tr></thead><tbody>
+ ${plant.invs.map(v=>{const kw=nowP['i'+v.idx]||0;const dcv=v.status==='off'?0:520+((v.idx*37)%60)+(kw>0?40:0),dca=dcv?kw*1000/dcv/0.97:0,acv=v.status==='off'?0:(v.idx===2&&plant.name==='Plant Alpha'?265.4:231+((v.idx*13)%8)),aca=acv?kw*1000/acv/3:0,temp=v.status==='off'?24:v.temp0+kw/v.kw*22+(v.status==='warn'?8:0);
+  const tag=v.status==='off'?['crit','OFFLINE']:v.status==='warn'?['warn','WARNING']:['ok','ONLINE'];const today=plant.pts.filter(p=>p.m<=nowP.m).reduce((a,p,i,arr)=>i?a+(p['i'+v.idx]+arr[i-1]['i'+v.idx])/2*0.25:0,0);
+  return html`<tr key=${v.sn} class=${'row'+(sel&&sel.sn===v.sn?' sel':'')} onClick=${()=>setSel(sel&&sel.sn===v.sn?null:v)}>
+   <td class="disp font-bold text-[14px]" style=${{color:'#ECE8E1',letterSpacing:'.12em'}}>INV-${p2(v.idx+1)}</td><td style=${{color:'#8B978F'}}>${v.sn}</td>
+   <td><${Badge} tone=${tag[0]} blink=${tag[0]==='crit'}>${tag[1]}</${Badge}></td>
+   <td><div class="flex items-center gap-3"><b style=${{color:'#00E5FF',minWidth:52}}>${kw.toFixed(2)}</b><${StatusBar} v=${{...v,live:kw}}/></div></td>
+   <td>${dcv.toFixed(0)} V / ${dca.toFixed(1)} A</td><td style=${{color:acv>260?'#FF4655':'inherit'}}>${acv.toFixed(1)} V / ${aca.toFixed(1)} A</td>
+   <td style=${{color:temp>65?'#FF4655':temp>55?'#F5B83D':'inherit'}}>${temp.toFixed(1)} °C</td>${compact?null:html`<td style=${{color:'#8B978F'}}>${v.model}</td><td>${today.toFixed(1)} kWh</td>`}</tr>`;})}
+ </tbody></table></div>`;}
+
+function Feed({log}){return html`<div class="flex flex-col">${log.map((e,i)=>html`<div key=${e.id} class=${'fi relative pl-4 pr-3 py-2.5'+(i?'':' ')} style=${{borderBottom:'1px solid rgba(43,58,74,.6)',background:i===0?'rgba(255,70,85,.05)':'transparent'}}>
+ <span class="absolute left-0 top-0 bottom-0 w-[3px]" style=${{background:COL[e.lvl],boxShadow:'0 0 8px '+COL[e.lvl]}}></span>
+ <div class="flex items-center justify-between gap-2"><span class="mono text-[11px]" style=${{color:'#8B978F'}}>[${e.at}] ${e.src}</span><span class="mono text-[10px] font-bold" style=${{color:COL[e.lvl]}}>${e.lvl.toUpperCase()}</span></div>
+ <div class="disp text-[14px] font-bold mt-0.5" style=${{letterSpacing:'.1em',color:e.lvl==='crit'?'#FF4655':'#ECE8E1'}}>${e.title}</div>
+ <div class="text-[12.5px]" style=${{color:'#8B978F'}}>${e.msg}</div></div>`)}</div>`;}
+
+function Strings({plant,nowP}){return html`<div class="grid gap-3 p-4" style=${{gridTemplateColumns:'repeat(auto-fill,minmax(220px,1fr))'}}>${plant.invs.map(v=>{const kw=nowP['i'+v.idx]||0;
+ return html`<div key=${v.sn} class="p-3" style=${{border:'1px solid #2B3A4A',background:'#13212D'}}><div class="flex justify-between"><b class="disp tracking-widest">INV-${p2(v.idx+1)}</b><span class="mono text-[11px]" style=${{color:'#8B978F'}}>${v.sn}</span></div>
+ ${v.str.map(s=>{const a=v.status==='off'?0:kw*1000/v.str.length/560*s.imb;const pct=Math.min(100,a/9*100);const c=s.imb<.6?'#FF4655':'#10B981';return html`<div key=${s.k} class="mt-2"><div class="flex justify-between mono text-[11px]"><span>PV${s.k+1}</span><span style=${{color:c}}>${v.status==='off'?0:(548+s.k*6)} V · ${a.toFixed(2)} A</span></div><div class="h-[6px] mt-1" style=${{background:'#1B2A38'}}><div class="h-full" style=${{width:pct+'%',background:c}}></div></div></div>`;})}</div>`;})}</div>`;}
+
+function Analytics({plant}){return html`<div class="grid gap-4 p-4 lg:grid-cols-2">
+ <div><div class="disp text-xs mb-2" style=${{color:'#8B978F'}}>Daily yield · 30 days (kWh)</div><div style=${{height:260}}><${R.ResponsiveContainer}><${R.BarChart} data=${plant.days}><${R.CartesianGrid} strokeDasharray="2 6" vertical=${false}/><${R.XAxis} dataKey="d" tick=${{fill:'#8B978F',fontSize:10,fontFamily:'JetBrains Mono'}} interval=${4} axisLine=${{stroke:'#2B3A4A'}} tickLine=${false}/><${R.YAxis} tick=${{fill:'#8B978F',fontSize:10,fontFamily:'JetBrains Mono'}} axisLine=${false} tickLine=${false} width=${40}/><${R.Tooltip} cursor=${{fill:'rgba(255,70,85,.08)'}} contentStyle=${{background:'#0F1923',border:'1px solid #FF4655',borderRadius:0,fontFamily:'JetBrains Mono',fontSize:12}}/><${R.Bar} dataKey="kwh" fill="#00E5FF" isAnimationActive=${false}/></${R.BarChart}></${R.ResponsiveContainer}></div></div>
+ <div><div class="disp text-xs mb-2" style=${{color:'#8B978F'}}>Performance ratio · 30 days (%)</div><div style=${{height:260}}><${R.ResponsiveContainer}><${R.LineChart} data=${plant.days}><${R.CartesianGrid} strokeDasharray="2 6" vertical=${false}/><${R.XAxis} dataKey="d" tick=${{fill:'#8B978F',fontSize:10,fontFamily:'JetBrains Mono'}} interval=${4} axisLine=${{stroke:'#2B3A4A'}} tickLine=${false}/><${R.YAxis} domain=${[60,95]} tick=${{fill:'#8B978F',fontSize:10,fontFamily:'JetBrains Mono'}} axisLine=${false} tickLine=${false} width=${40}/><${R.Tooltip} contentStyle=${{background:'#0F1923',border:'1px solid #FF4655',borderRadius:0,fontFamily:'JetBrains Mono',fontSize:12}}/><${R.ReferenceLine} y=${75} stroke="#FF4655" strokeDasharray="4 4"/><${R.Line} dataKey="pr" stroke="#10B981" strokeWidth=${2} dot=${false} isAnimationActive=${false}/></${R.LineChart}></${R.ResponsiveContainer}></div></div></div>`;}
+
+/* ---------- app ---------- */
+const TABS=['Overview','Inverters','Strings','Fault logs','Analytics'];
+function App(){
+ const [pi,setPi]=useState(()=>{try{return +localStorage.getItem('rmsv_p')||0;}catch(e){return 0;}});
+ const [tab,setTab]=useState('Overview');const [sel,setSel]=useState(null);const [clk,setClk]=useState(IST());const [jit,setJit]=useState(0);const [ver,setVer]=useState(0);
+ const plant=DATA[Math.min(pi,DATA.length-1)];
+ const [log,setLog]=useState(()=>seedLog(plant));
+ useEffect(()=>{setLog(seedLog(plant));setSel(null);try{localStorage.setItem('rmsv_p',pi);}catch(e){}},[pi,ver]);
+ useEffect(()=>{const a=setInterval(()=>setClk(IST()),1000),b=setInterval(()=>setJit(j=>j+1),3000);return()=>{clearInterval(a);clearInterval(b);};},[]);
+ useEffect(()=>{const t=setInterval(()=>{const e=EV[Math.floor(Math.random()*EV.length)],v=plant.invs[Math.floor(Math.random()*plant.invs.length)],n=IST();setLog(l=>[{id:Date.now(),lvl:e[0],title:e[1],msg:e[2],src:v.sn,at:p2(n.h)+':'+p2(n.m)+':'+p2(n.s)},...l].slice(0,40));},9000);return()=>clearInterval(t);},[pi,ver]);
+ useEffect(()=>{window.__load=arr=>{DATA=arr.map(buildPlant);setPi(0);setVer(v=>v+1);};},[]);
+ // live vs replay: outside daylight the dashboard replays 12:40 so the screen is never empty
+ const realM=clk.h*60+clk.m,live=realM>=SUNRISE+20&&realM<=SUNSET-10,nowM=live?realM:12*60+40;
+ const idx=Math.max(0,plant.pts.findIndex(p=>p.m>nowM)-1),base=plant.pts[idx];const wob=1+Math.sin(jit*1.7)*0.012;
+ const nowP={...base,m:nowM};plant.invs.forEach(v=>nowP['i'+v.idx]=+(base['i'+v.idx]*wob).toFixed(2));nowP.kw=plant.invs.reduce((a,v)=>a+nowP['i'+v.idx],0);
+ const S=sel?plant.invs.find(v=>v.sn===sel.sn):null;
+ const curKw=S?nowP['i'+S.idx]:nowP.kw,cap=S?S.kw:plant.kwp;
+ const today=plant.pts.filter(p=>p.m<=nowM).reduce((a,p,i,arr)=>i?a+((S?p['i'+S.idx]:p.kw)+(S?arr[i-1]['i'+S.idx]:arr[i-1].kw))/2*0.25:0,0);
+ const irrKwh=plant.pts.filter(p=>p.m<=nowM).reduce((a,p)=>a+p.irr*0.25/1000,0);
+ const pr=irrKwh?today/(cap*irrKwh)*100:0;
+ const spark=plant.pts.filter(p=>p.m<=nowM).map(p=>({kw:S?p['i'+S.idx]:p.kw,e:p.e,irr:p.irr}));
+ const faults=plant.invs.filter(v=>v.status!=='ok').length,crit=plant.invs.some(v=>v.status==='off');
+ const gridFault=plant.name==='Plant Alpha';
+
+ return html`<div class="mx-auto max-w-[1600px] px-3 sm:px-4 pb-6">
+  <header class="lg:sticky top-0 z-20 -mx-3 sm:-mx-4 px-3 sm:px-4 pt-3 pb-0" style=${{background:'rgba(15,25,35,.94)',backdropFilter:'blur(6px)',borderBottom:'1px solid #2B3A4A'}}>
+   <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+    <div class="flex items-center gap-3"><div class="w-9 h-9 grid place-items-center" style=${{background:'#FF4655',clipPath:'polygon(0 0,100% 0,100% 70%,70% 100%,0 100%)'}}>${Ic('Sun',{size:20,color:'#0F1923',strokeWidth:2.5})}</div>
+     <div><div class="disp text-[20px] font-extrabold leading-none" style=${{letterSpacing:'.22em'}}>Helios<span style=${{color:'#FF4655'}}>//</span>RMS</div><div class="mono text-[10px]" style=${{color:'#8B978F'}}>REMOTE MONITORING · v4.2</div></div></div>
+    <div class="flex flex-wrap gap-1" role="tablist" aria-label="Plants">${DATA.map((p,i)=>html`<button key=${p.name} role="tab" aria-selected=${i===pi} class=${'sl cyf disp flex-none px-3 py-2 text-[13px] font-bold '+(i===pi?'on':'')} style=${{border:'1px solid '+(i===pi?'#00E5FF':'#2B3A4A'),letterSpacing:'.14em',clipPath:'polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)'}} onClick=${()=>setPi(i)}>${p.name}<span class="mono ml-2 text-[10px] opacity-70">${p.kwp}kWp</span></button>`)}</div>
+    <div class="ml-auto flex flex-wrap items-center gap-2">
+     ${live?html`<${Badge} tone="info" blink>LIVE // IST</${Badge}>`:html`<${Badge} tone="warn">REPLAY // 12:40</${Badge}>`}
+     <${Badge} tone=${gridFault?'crit':'ok'} blink=${gridFault}>${gridFault?'GRID.SYNC // FAULT':'GRID.SYNC // ONLINE'}</${Badge}>
+     <div class="mono text-[22px] font-bold px-3 py-0.5" style=${{border:'1px solid #2B3A4A',color:'#ECE8E1'}}>${p2(clk.h)}:${p2(clk.m)}<span style=${{color:'#FF4655'}}>:${p2(clk.s)}</span></div></div>
+   </div>
+   <nav class="flex gap-0 mt-3 overflow-x-auto" aria-label="Sections">${TABS.map(t=>html`<button key=${t} class=${'sl disp flex-none px-4 py-2.5 text-[13px] font-bold whitespace-nowrap '+(t===tab?'on':'')} style=${{letterSpacing:'.18em',borderBottom:t===tab?'2px solid #FF4655':'2px solid transparent'}} onClick=${()=>setTab(t)}>${t}${t==='Fault logs'&&faults?html`<span class="mono ml-2 px-1.5 text-[10px]" style=${{background:t===tab?'#0F1923':'#FF4655',color:t===tab?'#FF4655':'#0F1923'}}>${faults}</span>`:null}</button>`)}</nav>
+  </header>
+
+  <div class="flex flex-wrap items-center justify-between gap-2 mt-4 mb-3">
+   <div class="flex items-center gap-3"><span class="w-10 h-[6px] haz"></span><h1 class="disp text-[28px] sm:text-[34px] font-extrabold leading-none" style=${{letterSpacing:'.12em'}}>${plant.name}${S?html`<span style=${{color:'#00E5FF'}}> / INV-${p2(S.idx+1)}</span>`:null}</h1></div>
+   <div class="flex flex-wrap items-center gap-2 mono text-[12px]" style=${{color:'#8B978F'}}>${Ic('MapPin',{size:14})} ${plant.site} · ${plant.invs.length} inverters · ${plant.kwp} kWp
+    ${S?html`<button class="sl disp px-3 py-1 text-[12px] font-bold" style=${{border:'1px solid #FF4655',color:'#FF4655',letterSpacing:'.14em'}} onClick=${()=>setSel(null)}>✕ Plant view</button>`:null}
+    <${Badge} tone=${crit?'crit':faults?'warn':'ok'}>${crit?'INV // FAULT':faults?'INV // WARN':'INV // ALL ACTIVE'}</${Badge}></div>
+  </div>
+
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+   <${Kpi} label="Running generation" value=${curKw.toFixed(2)} unit="kW" sub=${`${Math.round(curKw/cap*100)}% OF ${cap} kWp`} data=${spark} k="kw" color="#00E5FF" icon="Zap" tone="cy"/>
+   <${Kpi} label="Today's yield" value=${today.toFixed(1)} unit="kWh" sub=${`${(today/cap).toFixed(2)} kWh/kWp · ${fmtT(nowM)}`} data=${spark} k="e" color="#10B981" icon="BatteryCharging"/>
+   <${Kpi} label="Lifetime generation" value=${(S?plant.life*S.kw/plant.kwp:plant.life).toFixed(1)} unit="MWh" sub=${`≈ ${((S?plant.life*S.kw/plant.kwp:plant.life)*0.82).toFixed(1)} t CO₂ avoided`} data=${plant.days} k="kwh" color="#ECE8E1" icon="Gauge"/>
+   <${Kpi} label="Performance ratio" value=${pr.toFixed(1)} unit="%" sub=${pr<75?'▼ BELOW 75% TARGET':'▲ ON TARGET ≥ 75%'} data=${plant.days} k="pr" color=${pr<75?'#FF4655':'#10B981'} icon="Crosshair" tone=${pr<75?'hot':''}/>
+  </div>
+
+  ${tab==='Overview'?html`<div class="grid gap-3 mt-3 xl:grid-cols-[minmax(0,1fr)_360px]">
+   <div class="grid gap-3">
+    <${Panel} c=${18}><${Title} right=${html`<div class="flex items-center gap-4 mono text-[11px]"><span class="flex items-center gap-1.5"><i class="dot glow-c"></i>${S?'INV KW':'PLANT KW'}</span><span class="flex items-center gap-1.5"><i class="dot glow-a"></i>IRRADIANCE W/M²</span></div>`}>Power generation // ${S?'INV-'+p2(S.idx+1):'All units'}</${Title}><${PowerChart} plant=${plant} sel=${S} nowM=${nowM}/></${Panel}>
+    <${Panel}><${Title} right=${html`<span class="mono text-[11px]" style=${{color:'#8B978F'}}>CLICK A UNIT TO FOCUS</span>`}>Inverter telemetry</${Title}><${InvTable} plant=${plant} sel=${S} setSel=${setSel} nowP=${nowP} compact=${true}/></${Panel}>
+   </div>
+   <${Panel} tone="hot" className="xl:sticky xl:top-[120px] self-start"><${Title} right=${html`<span class="mono text-[11px] blink" style=${{color:'#FF4655'}}>● REC</span>`}>Mission log</${Title}><div class="max-h-[760px] overflow-y-auto"><${Feed} log=${log}/></div></${Panel}>
+  </div>`:null}
+  ${tab==='Inverters'?html`<div class="mt-3"><${Panel}><${Title}>Inverters // full telemetry</${Title}><${InvTable} plant=${plant} sel=${S} setSel=${setSel} nowP=${nowP}/></${Panel}>${S?html`<div class="mt-3"><${Panel}><${Title}>INV-${p2(S.idx+1)} // power curve</${Title}><${PowerChart} plant=${plant} sel=${S} nowM=${nowM}/></${Panel}></div>`:null}</div>`:null}
+  ${tab==='Strings'?html`<div class="mt-3"><${Panel}><${Title} right=${html`<span class="mono text-[11px]" style=${{color:'#8B978F'}}>RED = CURRENT &lt; 60% OF PEERS</span>`}>String monitor</${Title}><${Strings} plant=${plant} nowP=${nowP}/></${Panel}></div>`:null}
+  ${tab==='Fault logs'?html`<div class="mt-3"><${Panel} tone="hot"><${Title}>Fault & event log // ${log.length} entries</${Title}><${Feed} log=${log}/></${Panel}></div>`:null}
+  ${tab==='Analytics'?html`<div class="mt-3"><${Panel}><${Title}>Analytics</${Title}><${Analytics} plant=${plant}/></${Panel}></div>`:null}
+  <p class="mono text-[11px] mt-4" style=${{color:'#8B978F'}}>Sample data – plants, inverters and events are made up.</p>
+ </div>`;}
+
+document.getElementById('boot').remove();
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+document.getElementById('ownBtn').addEventListener('click',()=>{const m=document.getElementById('ownMsg');try{const a=JSON.parse(document.getElementById('own').value);if(!Array.isArray(a)||!a.length||!a.every(p=>p&&typeof p.name==='string'&&+p.kwp>0&&Array.isArray(p.inverters)&&p.inverters.length))throw new Error('need [{name,kwp,inverters:[…]}]');
+ window.__load(a.map(p=>({name:String(p.name),site:String(p.site||''),kwp:+p.kwp,inverters:p.inverters.map((v,i)=>({sn:String(v.sn||'INV-'+(i+1)),kw:+v.kw||+p.kwp/p.inverters.length,model:String(v.model||'')}))})));m.textContent='Loaded '+a.length+' plant(s).';m.style.color='#10B981';window.scrollTo({top:0,behavior:'smooth'});}catch(e){m.textContent='Could not read it: '+e.message;m.style.color='#FF4655';}});
+}
+</script>
+</body>
+</html>
