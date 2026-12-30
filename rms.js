@@ -40,10 +40,10 @@ const connectors={
    const p=l[0];return `Connected – ${l.length} plants found. First: ${p.name||p.plant_name||p.plantName||'?'} (id ${this.pid(p)}). Fields: ${Object.keys(p).join(', ').slice(0,300)}`;},
   async discover(known,maxMs=200000){const t0=Date.now(),l=await this.plants(),out=[];let complete=true;
    for(const p of l){const pid=this.pid(p);const lat=num(p.latitude??p.lat),lng=num(p.longitude??p.lng);
-    const rec={plant_id:pid,plant_name:p.name||p.plant_name||p.plantName||null,city:p.city||null,lat:lat||null,lng:lng||null,capacity_kw:num(p.peak_power??p.nominal_power??p.nominalPower)};
+    const rec={plant_id:pid,plant_name:p.name||p.plant_name||p.plantName||null,city:p.city||null,lat:lat||null,lng:lng||null,capacity_kw:num(p.peak_power??p.nominal_power??p.nominalPower),raw_plant:p};
     if(known.has(pid)){out.push(rec);continue;}
     if(Date.now()-t0>maxMs){complete=false;break;}
-    const sns=[];try{const d=await this.get(`/device/list?plant_id=${pid}&page=1&perpage=100`);this.list(d,'devices','device_list','list').forEach(x=>{const sn=x.device_sn??x.deviceSn??x.sn;if(sn)sns.push({sn,logger:x.datalogger_sn??x.dataloggerSn??null});});}catch(e){}
+    const sns=[];try{const d=await this.get(`/device/list?plant_id=${pid}&page=1&perpage=100`);rec.raw_detail={devices:this.list(d,'devices','device_list','list')};this.list(d,'devices','device_list','list').forEach(x=>{const sn=x.device_sn??x.deviceSn??x.sn;if(sn)sns.push({sn,logger:x.datalogger_sn??x.dataloggerSn??null});});}catch(e){}
     rec.serial=sns[0]?.sn||('GW-'+pid);rec.logger_serial=sns[0]?.logger||null;rec.inverters=sns.map(x=>x.sn).join(',').slice(0,300)||null;out.push(rec);await sleep(600);}
    return{list:out,complete};},
   isLost(x){const v=x.lost;return v===true||v===1||v==='1'||String(v).toLowerCase()==='true';},
@@ -66,7 +66,7 @@ const connectors={
     const devs=dc.l,lostKnown=devs.filter(x=>x.lost!=null&&x.lost!==''),allLost=lostKnown.length&&lostKnown.length===devs.length&&devs.every(x=>this.isLost(x));
     const h=((Date.now()/36e5)+5.5)%24,day=h>=9.5&&h<16.5,prev=dev.today_kwh!=null?+dev.today_kwh:null;
     let src='plant';
-    if(!allLost&&!p&&day&&devs.length){const x=devs.find(x=>!this.isLost(x));if(x){try{const r=await this.devPower(x);if(r&&r.w>0){p=toKw(r.w);src='device';}}catch(e){if(e.rate)throw e;}}}
+    let devLive=null;if(!allLost&&!p&&day&&devs.length){const x=devs.find(x=>!this.isLost(x));if(x){try{const r=await this.devPower(x);if(r){devLive=r.raw;if(r.w>0){p=toKw(r.w);src='device';}}}catch(e){if(e.rate)throw e;}}}
     // Decision (shown in Test): lost=true -> offline; daytime with no power and nothing generated today -> offline; power or rising kWh -> online
     let online,why;
     if(allLost){online=false;why='Growatt says lost (offline)';}
@@ -76,7 +76,7 @@ const connectors={
     else if(day){online=false;why='daytime, 0 kW and kWh not rising';}
     else{online=null;why='night / early morning';}
     return{power_kw:p,today_kwh:today,total_kwh:total,online,
-     raw:{decision:why,power_from:src,plant_data:d,plant_list_entry:pl,devices:devs.map(x=>({sn:x.device_sn,type:x.type,lost:x.lost,status:x.status,last_update_time:x.last_update_time,model:x.model}))}};}
+     raw:{decision:why,power_from:src,plant_data:d,plant_list_entry:pl,devices:devs,inverter_live:devLive}};} // everything Growatt returned
    // No plant id yet (added manually by serial): try the standard inverter endpoint, then MIN/TL-X models
    let d,err;for(const p of [`/device/inverter/last_new_data?device_sn=`,`/device/tlx/tlx_last_data?tlx_sn=`]){try{d=await this.get(p+encodeURIComponent(sn));if(d&&Object.keys(d).length)break;}catch(e){err=e;d=null;}}
    if(!d||!Object.keys(d).length)throw err||new Error('Growatt: no data for '+sn+' – use "Import all Growatt plants now"');

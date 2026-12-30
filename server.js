@@ -318,7 +318,7 @@ async function discoverBrand(brand,maxMs=200000){await loadSettings();const c=RM
  for(const x of list){let loc=[x.lat||null,x.lng||null];
   const pin=(String(x.address||'').match(/\b[1-9]\d{5}\b/)||[])[0]||null;if(pin&&loc[0]==null){const p=await lookupPin(pin);if(p&&p.lat!=null)loc=[p.lat,p.lng];}
   const extra=[x.phone?ph(x.phone):null,x.address?String(x.address).slice(0,400):null,pin,x.raw_plant?JSON.stringify(x.raw_plant).slice(0,60000):null,x.raw_detail?JSON.stringify(x.raw_detail).slice(0,60000):null];
-  if(!x.serial&&brand!=='PVBLINK'){await q('UPDATE rms_devices SET plant_name=?,city=?,site_lat=COALESCE(?,site_lat),site_lng=COALESCE(?,site_lng),capacity_kw=COALESCE(capacity_kw,?) WHERE brand=? AND plant_id=?',[x.plant_name,x.city,...loc,x.capacity_kw,brand,x.plant_id]);updated++;continue;}
+  if(!x.serial&&brand!=='PVBLINK'){await q('UPDATE rms_devices SET plant_name=?,city=?,site_lat=COALESCE(?,site_lat),site_lng=COALESCE(?,site_lng),capacity_kw=COALESCE(capacity_kw,?),raw_plant=COALESCE(?,raw_plant) WHERE brand=? AND plant_id=?',[x.plant_name,x.city,...loc,x.capacity_kw,extra[3],brand,x.plant_id]);updated++;continue;}
   // PVblink: one row per logger; reuse the row already linked to that logger
   const ex=x.serial?await one('SELECT id,project_ext_id FROM rms_devices WHERE serial=?',[x.serial]):await one('SELECT id,project_ext_id FROM rms_devices WHERE brand=? AND logger_serial=?',[brand,x.logger_serial]);
   const serial=x.serial||('PVB-'+x.logger_serial);let id;
