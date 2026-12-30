@@ -307,37 +307,16 @@ function rCompanyMode(){const on=!!RB;$('rOverview').style.display=on?'none':'';
   <span style="margin-left:auto">${b.configured&&b.can_import&&['admin','manager'].includes(ME.role)?`<button class="mini" onclick="discover('${RB}',this)">Import all plants now</button>`:''}${b.configured&&ME.role==='admin'?`<button class="mini" onclick="connTest('${RB}')">Test</button>`:''}<button class="mini" onclick="rRefresh()">↻ Refresh all</button></span></div>`;}
 
 // ---------- Energy flow picture: roof solar -> DB / busbar -> grid; home load unknown without CT ----------
-function devFlow2D(d){const p=+d.last_power_kw||0,on=p>0,st=rState(d)[1];let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}
- const exp=raw.actualExportPower!=null&&+raw.actualExportPower>0?+raw.actualExportPower:null; // only if the inverter has a CT / meter
- const anim=on?'class="flowline on"':'class="flowline"';
- return `<div class="flow"><svg viewBox="0 0 520 250" width="100%">
-  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(62,199,255,.15)"/><stop offset="1" stop-color="rgba(62,199,255,0)"/></linearGradient></defs>
-  <rect x="0" y="0" width="520" height="250" fill="url(#sky)" rx="12"/>
-  <circle cx="40" cy="38" r="16" fill="${on?'#ffc34d':'#7f9aa3'}" opacity="${on?1:.4}"/>${on?'<g stroke="#ffc34d" stroke-width="2" opacity=".7"><line x1="40" y1="12" x2="40" y2="4"/><line x1="66" y1="38" x2="74" y2="38"/><line x1="58" y1="20" x2="64" y2="14"/><line x1="58" y1="56" x2="64" y2="62"/></g>':''}
-  <!-- house -->
-  <polygon points="90,110 170,60 250,110" fill="none" stroke="var(--muted)" stroke-width="2"/>
-  <rect x="104" y="110" width="132" height="100" fill="none" stroke="var(--muted)" stroke-width="2"/>
-  <rect x="160" y="160" width="24" height="50" fill="none" stroke="var(--muted)" stroke-width="2"/>
-  <g transform="translate(118,70) skewY(-31)"><rect width="78" height="26" fill="#1565c0" stroke="#90caf9" stroke-width="1.5" rx="2"/><line x1="26" y1="0" x2="26" y2="26" stroke="#90caf9"/><line x1="52" y1="0" x2="52" y2="26" stroke="#90caf9"/><line x1="0" y1="13" x2="78" y2="13" stroke="#90caf9"/></g>
-  <text x="300" y="40" text-anchor="middle" font-size="15" font-weight="700" style="fill:${on?'var(--neon)':'var(--muted)'}">${f2(p,2)} kW</text><text x="300" y="56" text-anchor="middle" font-size="10" style="fill:var(--muted)">solar power now</text>
-  <text x="170" y="236" text-anchor="middle" font-size="11" style="fill:var(--muted)">Solar · today ${f2(d.today_kwh)} kWh</text>
-  <!-- solar -> DB -->
-  <path d="M200 84 L330 84 L330 150" ${anim} fill="none"/>
-  <!-- DB box -->
-  <rect x="300" y="150" width="60" height="44" rx="6" fill="var(--card)" stroke="var(--neon)" stroke-width="2"/><text x="330" y="170" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--ink)">DB /</text><text x="330" y="183" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--ink)">busbar</text>
-  <!-- DB -> grid -->
-  <path d="M360 172 L430 172" ${exp!=null?anim:'class="flowline unknown"'} fill="none"/>
-  <!-- grid tower -->
-  <g stroke="var(--muted)" stroke-width="2" fill="none"><path d="M450 205 L470 110 L490 205"/><path d="M458 165 L482 165 M462 140 L478 140 M444 118 L496 118"/></g>
-  <text x="470" y="100" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--ink)">Grid</text>
-  <text x="395" y="162" text-anchor="middle" font-size="12" font-weight="700" style="fill:${exp!=null?'var(--neon)':'var(--amber)'}">${exp!=null?f2(exp,2)+' kW':'?'}</text>
-  <!-- DB -> home load -->
-  <path d="M300 185 L236 185" class="flowline unknown" fill="none"/>
-  <text x="268" y="178" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--amber)">?</text>
-  <text x="170" y="140" text-anchor="middle" font-size="10" style="fill:var(--muted)">Home load</text><text x="170" y="153" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--amber)">? kW</text>
-  <text x="470" y="225" text-anchor="middle" font-size="10" style="fill:var(--muted)">to / from grid: ?</text>
-  <text x="330" y="214" text-anchor="middle" font-size="10" style="fill:var(--muted)">Inverter: ${st}</text>
- </svg><div class="sub">No CT / energy meter on this system, so the home load and the power going to the grid are not known (<b style="color:var(--amber)">?</b>). Solar power and daily generation are measured by the inverter.</div></div>`;}
+function devFlow2D(d){const p=+d.last_power_kw||0,on=p>0;let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}const exp=parseFloat(raw.actualExportPower),meter=isFinite(exp)&&exp>0;
+ const ico={pv:'<path d="M4 9h16l-2 7H6z M9 9l-1 7 M15 9l1 7 M5 12.5h14 M12 16v4 M8 20h8" />',inv:'<rect x="4" y="5" width="16" height="13" rx="2"/><path d="M8 13c1.2-2 2.8-2 4 0s2.8 2 4 0"/>',home:'<path d="M4 11l8-6 8 6v8H4z"/><path d="M12 10l-2 4h4l-2 4"/>',grid:'<path d="M12 3l-5 18 M12 3l5 18 M6 8h12 M7.5 13h9 M4 8l2 0 M18 8h2"/>'};
+ const node=(cls,ic,val,unit,sub)=>`<div class="fn ${cls}"><svg viewBox="0 0 24 24">${ico[ic]}</svg>${val!=null?`<b>${val}</b><span>${unit}</span>`:''}${sub?`<small>${sub}</small>`:''}</div>`;
+ return `<div class="flow2"><div class="f2grid">
+  <div class="f2pv">${node('pv'+(on?' on':''),'pv',f2(p,2),'kW','Solar now · today '+f2(d.today_kwh)+' kWh')}</div>
+  <div class="f2load">${node('q','home','?','kW','Home load – no CT<br>বাড়িতে কত চলছে জানা নেই')}</div>
+  <div class="f2inv">${node('inv','inv',null,'','Inverter · '+rState(d)[1])}</div>
+  <div class="f2grd">${node(meter?'gr':'q','grid',meter?f2(exp,2):'?','kW',meter?'Export to grid (meter)':(on?'To grid – গ্রিডে যাচ্ছে, কত জানা নেই':'From grid – গ্রিড থেকে আসছে, কত জানা নেই'))}</div>
+  <svg class="f2lines" viewBox="0 0 600 340" preserveAspectRatio="none"><path d="M300 110 V170" class="fl ${on?'on':''}"/><path d="M245 225 H140" class="fl q"/><path d="M355 225 H460" class="fl q ${on?'':'rev'}"/></svg>
+ </div><div class="f2note">No CT / meter on this system – home load and grid kW are not known (?). Solar power and daily generation are measured by the inverter.</div></div>`;}
 // ---------- Charts: Day (5-min lines with tick boxes) / Month / Year / Total ----------
 const SLAB={power_kw:'AC power (kW)',activePower:'AC power (kW)',apparentPower:'Apparent power (kVA)',reactivePower:'Reactive power (kvar)',gridPower:'Grid power (kW)',today_kwh:'Today (kWh)',powerGenerationForTheDay:'Today (kWh)',
  pv1Voltage:'MPPT1 voltage (V)',pv1Amp:'MPPT1 current (A)',pv1Power:'MPPT1 power (kW)',pv2Voltage:'MPPT2 voltage (V)',pv2Amp:'MPPT2 current (A)',pv2Power:'MPPT2 power (kW)',pv3Voltage:'MPPT3 voltage (V)',pv3Amp:'MPPT3 current (A)',pv3Power:'MPPT3 power (kW)',
@@ -401,89 +380,87 @@ function flowTime(){try{localStorage.setItem('ef_flowt',F3T()==='day'?'now':'day
 function flowMode(m){try{localStorage.setItem('ef_flow',m);}catch(e){}if(!F3DEV)return;$('flow3d').style.display=m==='3d'?'':'none';$('flow2d').style.display=m==='3d'?'none':'';if(m==='3d')flow3dStart(F3DEV);else flow3dStop();}
 function flowInit(d){F3DEV=d;if(F3MODE()==='3d')flow3dStart(d);}
 function flow3dStop(){if(!F3)return;F3.stop=true;cancelAnimationFrame(F3.raf);try{F3.ro&&F3.ro.disconnect();F3.renderer.dispose();F3.renderer.forceContextLoss();F3.renderer.domElement.remove();}catch(e){}F3=null;const l=$('f3labels');if(l)l.innerHTML='';}
-async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)return;let T,OC,SkyC,EC,RP,UBP,OP;
- try{T=await import('three');OC=(await import('three/addons/controls/OrbitControls.js')).OrbitControls;SkyC=(await import('three/addons/objects/Sky.js')).Sky;
-  EC=(await import('three/addons/postprocessing/EffectComposer.js')).EffectComposer;RP=(await import('three/addons/postprocessing/RenderPass.js')).RenderPass;
-  UBP=(await import('three/addons/postprocessing/UnrealBloomPass.js')).UnrealBloomPass;OP=(await import('three/addons/postprocessing/OutputPass.js')).OutputPass;}
- catch(e){console.warn('3D load failed',e);flowMode('2d');return;}
+async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)return;let T,OC;
+ try{T=await import('three');OC=(await import('three/addons/controls/OrbitControls.js')).OrbitControls;}catch(e){console.warn('3D load failed',e);flowMode('2d');return;}
  if(!$('flow3d')||F3DEV!==d)return;
- const W=host.clientWidth||800,H=host.clientHeight||480,power=+d.last_power_kw||0,on=power>0;
- // time of day (India) -> sun height, colour grading, night
+ const W=host.clientWidth||800,H=host.clientHeight||480,power=+d.last_power_kw||0,on=power>0;let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}
+ const exp=parseFloat(raw.actualExportPower),hasMeter=isFinite(exp)&&exp>0; // only sites with a meter / CT send export
  const t=new Date(Date.now()+5.5*36e5),dayView=F3T()==='day',hr=dayView?12.5:t.getUTCHours()+t.getUTCMinutes()/60,elev=65*Math.sin(Math.PI*(hr-6)/12),night=elev<-2,dusk=!night&&elev<12;
- const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));renderer.setSize(W,H);
- renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=night?0.9:dusk?0.6:0.62;renderer.outputColorSpace=T.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
- host.insertBefore(renderer.domElement,host.firstChild);
- const scene=new T.Scene();scene.fog=new T.FogExp2(night?0x16233a:dusk?0xd9b48f:0xcfe0ec,night?0.012:0.006); // volumetric-looking haze
- const cam=new T.PerspectiveCamera(38,W/H,0.1,2000);cam.position.set(12,7.5,15);
- const ctl=new OC(cam,renderer.domElement);ctl.target.set(0,1.8,0);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=0.35;ctl.minDistance=8;ctl.maxDistance=28;ctl.maxPolarAngle=1.42;
- // HDRI-like physical sky
- const sky=new SkyC();sky.scale.setScalar(4500);scene.add(sky);const su=sky.material.uniforms;su.turbidity.value=night?2:dusk?8:2.5;su.rayleigh.value=night?0.3:dusk?3:2.2;su.mieCoefficient.value=0.005;su.mieDirectionalG.value=0.82;
- const sun=new T.Vector3().setFromSphericalCoords(1,T.MathUtils.degToRad(90-Math.max(elev,-8)),T.MathUtils.degToRad(200-((hr-6)/12)*140));su.sunPosition.value.copy(sun);
- if(night){const g=new T.BufferGeometry(),n=900,pos=new Float32Array(n*3);for(let i=0;i<n;i++){const v=new T.Vector3().setFromSphericalCoords(900,Math.acos(Math.random()*0.9),Math.random()*Math.PI*2);pos.set([v.x,Math.abs(v.y),v.z],i*3);}g.setAttribute('position',new T.BufferAttribute(pos,3));scene.add(new T.Points(g,new T.PointsMaterial({color:0xffffff,size:1.6,sizeAttenuation:false,fog:false})));}
- // lights: sun (soft shadows ~ ambient occlusion under objects) + sky fill
- scene.add(new T.HemisphereLight(night?0x5b77a8:0xcfe8ff,night?0x1a2230:0x5a6b45,night?1.1:0.75));
- if(night){const pl=new T.PointLight(0xffc27a,6,9,1.6);pl.position.set(0,2.9,3.2);scene.add(pl);const moon=new T.Mesh(new T.SphereGeometry(14,24,24),new T.MeshBasicMaterial({color:0xf2f0e6,fog:false}));moon.position.set(-260,300,-700);scene.add(moon);}
- const dl=new T.DirectionalLight(night?0xa9c4ff:dusk?0xffc18a:0xfff4e0,night?1.1:dusk?1.6:2.6);if(night)dl.position.set(-9,16,6);else dl.position.copy(sun.clone().multiplyScalar(30)).setY(Math.max(6,sun.y*30));dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);dl.shadow.camera.left=-14;dl.shadow.camera.right=14;dl.shadow.camera.top=14;dl.shadow.camera.bottom=-14;dl.shadow.bias=-0.0004;dl.shadow.radius=4;scene.add(dl);
- const M=(c,o={})=>new T.MeshStandardMaterial({color:c,roughness:0.85,...o});const box=(w,h,dd,m,x,y,z)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,dd),m);b.position.set(x,y,z);b.castShadow=b.receiveShadow=true;scene.add(b);return b;};
- // ground, lawn, path (roughness differences)
- const ground=new T.Mesh(new T.CircleGeometry(60,64),M(night?0x34482c:0x5d7a3e,{roughness:0.97}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
- const path=new T.Mesh(new T.PlaneGeometry(1.6,9),M(0x9b958a,{roughness:0.6}));path.rotation.x=-Math.PI/2;path.position.set(0,0.01,6.2);path.receiveShadow=true;scene.add(path);
- // house
- box(6.4,0.35,5.2,M(0x8c877d),0,0.17,0);const wall=M(0xeee6d4,{roughness:0.8});box(6,3.2,4.8,wall,0,1.95,0);
- box(1.1,2.1,0.08,M(0x6b3d24,{roughness:0.5}),0,1.4,2.42);
- const winM=new T.MeshStandardMaterial({color:0x9fc4e0,roughness:0.08,metalness:0.6,emissive:night?0xffb35c:0x000000,emissiveIntensity:night?1.2:0});
- [[-1.9,2.2],[1.9,2.2]].forEach(([x,y])=>{box(1.2,1,0.06,winM,x,y,2.42);box(1.36,0.08,0.12,M(0xffffff),x,y-0.56,2.44);});box(0.06,1,1.2,winM,3.02,2.2,0);
- // roof (two slopes, clay red) – panels on the front slope
- const roofM=M(0x8b3a2b,{roughness:0.7}),pitch=0.5,rw=3.05/Math.cos(pitch);
- const r1=box(6.8,0.14,rw,roofM,0,3.55+Math.sin(pitch)*rw/2-0.02,1.32);r1.rotation.x=pitch;const r2=box(6.8,0.14,rw,roofM,0,3.55+Math.sin(pitch)*rw/2-0.02,-1.32);r2.rotation.x=-pitch;
- // solar panels: dark glass with clearcoat shine + aluminium frames
- const glass=new T.MeshPhysicalMaterial({color:0x0b2a66,metalness:0.25,roughness:0.12,clearcoat:1,clearcoatRoughness:0.04,reflectivity:0.6});const frame=M(0xc4ccd4,{metalness:0.9,roughness:0.3});
- const panelGroup=new T.Group();scene.add(panelGroup);
- for(let row=0;row<2;row++)for(let col=0;col<4;col++){const g=new T.Group();const f=new T.Mesh(new T.BoxGeometry(1.32,0.05,0.9),frame);const gl=new T.Mesh(new T.BoxGeometry(1.24,0.06,0.82),glass);gl.position.y=0.006;
-  // cell lines
-  for(let k=1;k<6;k++){const ln=new T.Mesh(new T.BoxGeometry(0.008,0.062,0.82),M(0x30487a,{roughness:0.4}));ln.position.set(-0.62+k*0.207,0.008,0);g.add(ln);}
-  g.add(f,gl);f.castShadow=gl.castShadow=true;g.position.set(-2.1+col*1.4,0,-0.55+row*0.98);panelGroup.add(g);}
- scene.remove(panelGroup);r1.add(panelGroup);panelGroup.position.set(0,0.1,0);
- // inverter + DB box on the side wall
- const inv=box(0.55,0.75,0.2,M(0xf2f2f2,{roughness:0.4}),3.12,1.9,1.2);inv.rotation.y=Math.PI/2;const led=box(0.12,0.06,0.02,new T.MeshStandardMaterial({color:on?0x38f0c8:0xff5d6c,emissive:on?0x38f0c8:0xff5d6c,emissiveIntensity:2}),3.23,2.05,1.2);led.rotation.y=Math.PI/2;
- const db=box(0.5,0.6,0.18,M(0x9aa3ab,{metalness:0.5,roughness:0.4}),3.12,1.6,-0.6);db.rotation.y=Math.PI/2;
- // grid pole and overhead line
- const pole=new T.Mesh(new T.CylinderGeometry(0.09,0.13,7,12),M(0x7a7f85,{roughness:0.6}));pole.position.set(9,3.5,-3);pole.castShadow=true;scene.add(pole);box(1.6,0.1,0.1,M(0x55595e),9,6.6,-3);
- const tube=(pts,col,r=0.035,em=0)=>{const c=new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p)));const m=new T.Mesh(new T.TubeGeometry(c,120,r,8,false),new T.MeshStandardMaterial({color:col,roughness:0.5,emissive:col,emissiveIntensity:em}));m.castShadow=true;scene.add(m);return c;};
- // DC cable: panels -> down the wall -> inverter -> DB
- const dc=tube([[2.75,4.55,1.1],[3.0,4.1,1.6],[3.15,3.55,1.5],[3.2,2.6,1.2],[3.25,2.27,1.2],[3.25,1.53,1.2],[3.2,1.3,0.6],[3.22,1.6,-0.35]],0x1a1a1a,0.04);
- // grid line (unknown flow without CT) and to-home line
- const gridC=tube([[3.22,1.75,-0.85],[3.5,3.6,-1.2],[6.2,5.4,-2.4],[9,6.55,-3]],0xffb347,0.03,0.25);
- const homeC=tube([[3.22,1.4,-0.6],[3.1,0.9,-0.2],[2.6,0.75,1.6],[1.2,0.75,2.45],[0.7,1.2,2.5]],0xffb347,0.025,0.25);
- // verandah over the door: ceiling fan + bulb, always running (the house uses power – how much is unknown)
- box(2.6,0.1,1.4,M(0xd9d2c2),0,3.0,3.1);[-1.2,1.2].forEach(x=>box(0.1,2.8,0.1,M(0xeeeeee),x,1.55,3.75));
- const fan=new T.Group();fan.position.set(-0.45,2.75,3.1);scene.add(fan);const rod=new T.Mesh(new T.CylinderGeometry(0.02,0.02,0.2,6),M(0x333333));rod.position.y=0.12;fan.add(rod);
- const hub=new T.Mesh(new T.CylinderGeometry(0.09,0.09,0.06,16),M(0x5b4636,{roughness:0.4}));fan.add(hub);for(let k=0;k<3;k++){const bl=new T.Mesh(new T.BoxGeometry(0.62,0.015,0.12),M(0x6d5240,{roughness:0.5}));bl.position.set(Math.cos(k*2.094)*0.34,0,Math.sin(k*2.094)*0.34);bl.rotation.y=-k*2.094;fan.add(bl);}
- const bulb=new T.Mesh(new T.SphereGeometry(0.08,12,12),new T.MeshStandardMaterial({color:0xfff2c0,emissive:0xffd27a,emissiveIntensity:night?2.5:1.2}));bulb.position.set(0.5,2.82,3.1);scene.add(bulb);
- const bl2=new T.PointLight(0xffd27a,night?2.5:1.2,5,1.8);bl2.position.copy(bulb.position);scene.add(bl2);
- // energy particles along the DC cable: count and speed follow the power (particle system)
- const nP=on?Math.round(Math.min(70,8+power*12)):0,pm=new T.MeshBasicMaterial({color:0x7ffcf0}),pg=new T.SphereGeometry(0.055,8,8),parts=new T.InstancedMesh(pg,pm,Math.max(1,nP));parts.count=nP;scene.add(parts);
- // amber particles = flows we cannot measure (no CT): DB -> home always; DB -> grid while solar runs, grid -> DB when it does not
- const mkFlow=(curve,n,sp,rev)=>{const im=new T.InstancedMesh(new T.SphereGeometry(0.045,8,8),new T.MeshBasicMaterial({color:0xffc34d}),n);scene.add(im);return{curve,n,sp,rev,im,off:[...Array(n)].map((_,i)=>i/n)};};
- const flows=[mkFlow(homeC,14,0.12,false),mkFlow(gridC,on?22:16,on?0.09:0.07,!on)];
- const off=[...Array(nP)].map((_,i)=>i/nP),speed=0.05+Math.min(power,8)*0.03,dummy=new T.Object3D();
- // glow on the panels while generating
- if(on){const glow=new T.PointLight(0x38f0c8,Math.min(6,power),6);glow.position.set(0,5.4,2.4);scene.add(glow);}
- // post-processing: bloom (glow), tone-mapped output
- const comp=new EC(renderer);comp.addPass(new RP(scene,cam));const bloom=new UBP(new T.Vector2(W,H),night?0.9:0.35,0.55,night?0.6:0.85);comp.addPass(bloom);comp.addPass(new OP());
- // HTML labels that follow the 3D points
- const L=$('f3labels');const lab=[[new T.Vector3(0,6.4,1.2),`<b>${f2(power,2)} kW</b><small>Solar now · today ${f2(d.today_kwh)} kWh</small><small>সোলার এখন ${f2(power,2)} kW · আজ ${f2(d.today_kwh)} kWh</small>`,''],
-  [new T.Vector3(3.3,2.6,1.2),`Inverter<small>${rState(d)[1]}</small>`,''],
-  [new T.Vector3(-1.9,1.2,3.4),`<b>? kW</b><small>Home load – lights, fan running</small><small>বাড়িতে কত চলছে জানা নেই (CT নেই)</small>`,'q'],
-  [new T.Vector3(8.2,7.6,-3),on?`<b>? kW →</b><small>Extra solar going to grid</small><small>গ্রিডে যাচ্ছে – কত, জানা নেই</small>`:`<b>← ? kW</b><small>House running from grid</small><small>গ্রিড থেকে আসছে – কত, জানা নেই</small>`,'q']];
+ host.classList.toggle('day',!night);
+ const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.setSize(W,H);renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=night?0.9:1.05;
+ renderer.outputColorSpace=T.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;host.insertBefore(renderer.domElement,host.firstChild);
+ const scene=new T.Scene();
+ // soft studio background (colour grading by time of day)
+ const bg=document.createElement('canvas');bg.width=2;bg.height=256;const bgc=bg.getContext('2d'),gr=bgc.createLinearGradient(0,0,0,256);
+ const [c1,c2]=night?['#0c1626','#22324c']:dusk?['#f2d4b8','#fbefe4']:['#cfe0ee','#f6f9fb'];gr.addColorStop(0,c1);gr.addColorStop(1,c2);bgc.fillStyle=gr;bgc.fillRect(0,0,2,256);
+ const bgt=new T.CanvasTexture(bg);bgt.colorSpace=T.SRGBColorSpace;scene.background=bgt;scene.fog=new T.Fog(night?0x22324c:dusk?0xfbefe4:0xf2f6f9,30,70);
+ const cam=new T.PerspectiveCamera(32,W/H,0.1,500);cam.position.set(13,9.5,17);
+ const ctl=new OC(cam,renderer.domElement);ctl.target.set(0,2.2,0);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=0.25;ctl.minDistance=12;ctl.maxDistance=34;ctl.maxPolarAngle=1.38;ctl.enablePan=false;
+ scene.add(new T.HemisphereLight(night?0x6f86b0:0xffffff,night?0x1a2230:0xd8d2c6,night?0.9:1.25));
+ const sunDir=new T.Vector3(night?-6:8*Math.cos((hr-6)/12*Math.PI)-2,night?14:Math.max(5,16*Math.sin((hr-6)/12*Math.PI)),9);
+ const dl=new T.DirectionalLight(night?0xa9c4ff:dusk?0xffc89a:0xfff7ea,night?0.8:2.2);dl.position.copy(sunDir);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);
+ Object.assign(dl.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:1,far:60});dl.shadow.bias=-0.0003;dl.shadow.radius=6;scene.add(dl);
+ const M=(c,o={})=>new T.MeshStandardMaterial({color:c,roughness:0.85,...o});
+ const box=(w,h,dd,m,x,y,z,par=scene)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,dd),m);b.position.set(x,y,z);b.castShadow=b.receiveShadow=true;par.add(b);return b;};
+ // ground: light plinth + soft shadow catcher (ambient-occlusion look)
+ const g0=new T.Mesh(new T.CircleGeometry(40,64),M(night?0x2a3850:0xf3f1ec,{roughness:1}));g0.rotation.x=-Math.PI/2;g0.receiveShadow=true;scene.add(g0);
+ const lawn=new T.Mesh(new T.CircleGeometry(11,64),M(night?0x2f4a33:0xc9dcb5,{roughness:1}));lawn.rotation.x=-Math.PI/2;lawn.position.y=0.005;lawn.receiveShadow=true;scene.add(lawn);
+ box(4.2,0.04,3.4,M(0xbdb7ac,{roughness:0.7}),-6.4,0.02,1.2); // carport floor
+ // house: 9 x 5.4 footprint, beige walls, gable roof along x
+ const HL=9,HD=5.4,WH=3.2,wall=M(0xead7b9,{roughness:0.9});box(HL+0.3,0.3,HD+0.3,M(0xc9c2b4),0,0.15,0);box(HL,WH,HD,wall,0,0.3+WH/2,0);
+ const pitch=0.55,half=HD/2+0.45,slope=half/Math.cos(pitch),ridgeY=0.3+WH+Math.tan(pitch)*(HD/2);
+ const tri=new T.Shape();tri.moveTo(-HD/2,0);tri.lineTo(HD/2,0);tri.lineTo(0,Math.tan(pitch)*HD/2);tri.lineTo(-HD/2,0);
+ [-1,1].forEach(sg=>{const m=new T.Mesh(new T.ExtrudeGeometry(tri,{depth:0.2,bevelEnabled:false}),wall);m.rotation.y=Math.PI/2;m.position.set(sg*HL/2-(sg>0?0.2:0),0.3+WH,0);m.castShadow=m.receiveShadow=true;scene.add(m);});
+ // roof: slate grey with ribs
+ const roofM=M(0x3f4853,{roughness:0.55,metalness:0.2}),roofs=[];
+ [-1,1].forEach(sg=>{const r=new T.Group();r.position.set(0,ridgeY+0.05,0);r.rotation.x=sg*pitch;scene.add(r);
+  box(HL+1.2,0.16,slope,roofM,0,0,sg*slope/2,r);for(let k=0;k<26;k++)box(HL+1.2,0.03,0.04,M(0x2f363f),0,0.09,sg*(0.15+k*(slope/26)),r);roofs.push(r);});
+ box(HL+1.3,0.22,0.22,M(0x2f363f),0,ridgeY+0.1,0);
+ // glass gable end (left) with frames
+ const glass=new T.MeshPhysicalMaterial({color:night?0xffcf8a:0xa9c6d8,roughness:0.05,metalness:0.1,transparent:true,opacity:night?0.95:0.6,emissive:night?0xffb35c:0x000000,emissiveIntensity:night?0.9:0,clearcoat:1});
+ const frameM=M(0x2b2f35,{roughness:0.4,metalness:0.5});
+ box(0.06,2.6,3.6,glass,-HL/2-0.04,1.65,0);[-1.8,-0.6,0.6,1.8].forEach(z=>box(0.1,2.7,0.07,frameM,-HL/2-0.06,1.65,z));box(0.1,0.07,3.7,frameM,-HL/2-0.06,2.98,0);box(0.1,0.07,3.7,frameM,-HL/2-0.06,0.33,0);
+ // front windows + door
+ [-2.8,2.6].forEach(x=>{box(1.7,1.3,0.06,glass,x,2.1,HD/2+0.03);box(1.82,0.08,0.12,frameM,x,1.42,HD/2+0.06);box(1.82,0.08,0.12,frameM,x,2.78,HD/2+0.06);});
+ box(1.1,2.2,0.06,M(0x5b3a26,{roughness:0.5}),-0.4,1.4,HD/2+0.03);
+ // carport (left) with a car
+ const cpM=M(0xe8e4dc);[[-8.3,2.6],[-8.3,-0.2],[-4.6,2.6]].forEach(([x,z])=>box(0.16,2.9,0.16,cpM,x,1.45,z));box(4.3,0.16,3.4,M(0x3f4853),-6.45,2.95,1.2);
+ const car=new T.Group();car.position.set(-6.5,0,1.2);scene.add(car);const paint=new T.MeshPhysicalMaterial({color:0x2b8cff,roughness:0.25,metalness:0.6,clearcoat:1,clearcoatRoughness:0.05});
+ box(3.0,0.55,1.45,paint,0,0.55,0,car);box(1.7,0.5,1.3,new T.MeshPhysicalMaterial({color:0x1b2733,roughness:0.1,metalness:0.4,clearcoat:1}),-0.15,1.05,0,car);
+ [[1,0.72],[1,-0.72],[-1,0.72],[-1,-0.72]].forEach(([x,z])=>{const w=new T.Mesh(new T.CylinderGeometry(0.3,0.3,0.22,20),M(0x1a1a1a));w.rotation.x=Math.PI/2;w.position.set(x,0.3,z);w.castShadow=true;car.add(w);});
+ // solar panels on the front slope (clearcoat glass + aluminium frames)
+ const pg=new T.MeshPhysicalMaterial({color:0x14306e,metalness:0.3,roughness:0.15,clearcoat:1,clearcoatRoughness:0.03}),pf=M(0xc9d0d6,{metalness:0.85,roughness:0.3}),cellM=M(0x2a4c8c,{roughness:0.4});
+ const nPan=Math.max(3,Math.min(6,Math.round((+d.kw||4)/1.3)));const pw=1.25,pgap=0.08,startX=-((nPan*pw+(nPan-1)*pgap)/2)+pw/2+0.8;
+ for(let i=0;i<nPan;i++){const g=new T.Group();g.position.set(startX+i*(pw+pgap),0.12,slope*0.52);roofs[1].add(g);box(pw,0.05,slope*0.72,pf,0,0,0,g);box(pw-0.06,0.055,slope*0.72-0.06,pg,0,0.006,0,g);
+  for(let k=1;k<4;k++)box(0.008,0.058,slope*0.72-0.06,cellM,-pw/2+k*pw/4,0.008,0,g);for(let k=1;k<8;k++)box(pw-0.06,0.058,0.008,cellM,0,0.008,-slope*0.36+k*slope*0.72/8,g);}
+ // inverter + DB on the front wall, grid pole on the right
+ box(0.6,0.75,0.22,M(0xf7f7f7,{roughness:0.35}),1.2,1.75,HD/2+0.12);const led=new T.Mesh(new T.SphereGeometry(0.06,12,12),new T.MeshStandardMaterial({color:on?0x38f0c8:0xff5d6c,emissive:on?0x38f0c8:0xff5d6c,emissiveIntensity:2}));led.position.set(1.2,1.85,HD/2+0.24);scene.add(led);
+ box(0.15,0.15,0.04,M(0x222222),1.2,1.6,HD/2+0.24);box(0.5,0.6,0.18,M(0xa9b1b8,{metalness:0.4,roughness:0.4}),2.1,1.5,HD/2+0.1);
+ const poleM=M(0xb9bec4,{roughness:0.5});const pole=new T.Mesh(new T.CylinderGeometry(0.1,0.14,7.5,14),poleM);pole.position.set(9.5,3.75,-1.5);pole.castShadow=true;scene.add(pole);box(2.2,0.12,0.12,poleM,9.5,7,-1.5);box(0.12,0.12,1.4,poleM,9.5,6.4,-1.5);
+ const tube=(pts,col,r=0.03)=>{const c=new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p)),false,'catmullrom',0.05);const m=new T.Mesh(new T.TubeGeometry(c,160,r,8,false),M(col,{roughness:0.5}));m.castShadow=true;scene.add(m);return c;};
+ const dc=tube([[startX+0.2,ridgeY-0.9,1.3],[1.0,ridgeY-1.6,2.6],[1.0,0.3+WH+0.05,HD/2+0.16],[1.0,2.3,HD/2+0.16],[1.2,2.13,HD/2+0.16]],0x111111,0.035);
+ const acC=tube([[1.2,1.38,HD/2+0.16],[1.2,1.15,HD/2+0.16],[2.1,1.15,HD/2+0.16],[2.1,1.2,HD/2+0.16]],0x111111,0.03);
+ const gridC=tube([[2.1,1.8,HD/2+0.16],[2.1,2.4,HD/2+0.16],[4.52,2.4,HD/2+0.16],[4.52,3.3,0],[6.5,5.5,-0.8],[9.5,7.0,-1.5]],0x111111,0.03);
+ const homeC=tube([[1.85,1.3,HD/2+0.16],[0.6,1.0,HD/2+0.16],[-1.4,1.0,HD/2+0.16],[-3.6,1.0,HD/2+0.16],[-4.0,1.3,HD/2+0.05]],0x111111,0.025);
+ // particles: cyan = solar (measured), amber = not measured (home load, grid)
+ const mk=(curve,n,sp,col,rev,size=0.06)=>{const im=new T.InstancedMesh(new T.SphereGeometry(size,10,10),new T.MeshBasicMaterial({color:col}),Math.max(1,n));im.count=n;scene.add(im);return{curve,n,sp,rev,im,off:[...Array(n)].map((_,i)=>i/Math.max(1,n))};};
+ const flows=[];if(on){flows.push(mk(dc,Math.round(Math.min(40,8+power*6)),0.08+Math.min(power,8)*0.02,0x14e0c0,false,0.07));flows.push(mk(acC,6,0.25,0x14e0c0,false,0.07));}
+ flows.push(mk(homeC,12,0.1,0xf5a623,false));flows.push(mk(gridC,on?18:14,on?0.08:0.06,0xf5a623,!on));
+ const pl=new T.PointLight(0xffd27a,night?3:0,8,1.8);pl.position.set(-2,2,1);scene.add(pl);
+ // labels (frosted cards) that follow 3D points
+ const L=$('f3labels');const gridTxt=hasMeter?`<b>${f2(exp,2)} kW →</b>`:(on?`<b>? kW →</b>`:`<b>← ? kW</b>`);
+ const lab=[[new T.Vector3(startX+nPan*0.7,ridgeY+0.9,1.4),`Photovoltaic<b>${f2(power,2)} kW</b><small>Today ${f2(d.today_kwh)} kWh · আজ ${f2(d.today_kwh)} kWh</small>`,''],
+  [new T.Vector3(1.2,2.5,HD/2+0.3),`Inverter<small>${rState(d)[1]}</small>`,''],
+  [new T.Vector3(-2.8,3.0,HD/2+0.4),`Load<b>? kW</b><small>No CT – বাড়িতে কত চলছে জানা নেই</small>`,'q'],
+  [new T.Vector3(9.5,7.9,-1.5),`${hasMeter?'Grid export':on?'To grid':'From grid'}${gridTxt}<small>${hasMeter?'measured by meter':on?'গ্রিডে যাচ্ছে – কত, জানা নেই':'গ্রিড থেকে আসছে – কত, জানা নেই'}</small>`,hasMeter?'':'q']];
  L.innerHTML=lab.map((x,i)=>`<div class="f3l ${x[2]}" id="f3l${i}">${x[1]}</div>`).join('');
- const v=new T.Vector3();let last=performance.now();
+ const v=new T.Vector3(),dummy=new T.Object3D();let last=performance.now();
  const loop=now=>{if(!F3||F3.stop)return;const dt=Math.max(0,Math.min(0.05,(now-last)/1000));last=now;ctl.update();
-  for(let i=0;i<nP;i++){off[i]=((off[i]+dt*speed)%1+1)%1;dummy.position.copy(dc.getPointAt(off[i]));const s=0.7+0.5*Math.sin((off[i]*30)+now/200);dummy.scale.setScalar(s);dummy.updateMatrix();parts.setMatrixAt(i,dummy.matrix);}parts.instanceMatrix.needsUpdate=true;fan.rotation.y+=dt*9;
-  flows.forEach(f=>{for(let i=0;i<f.n;i++){f.off[i]=((f.off[i]+dt*f.sp)%1+1)%1;dummy.position.copy(f.curve.getPointAt(f.rev?1-f.off[i]:f.off[i]));dummy.scale.setScalar(1);dummy.updateMatrix();f.im.setMatrixAt(i,dummy.matrix);}f.im.instanceMatrix.needsUpdate=true;});
-  comp.render();const w=host.clientWidth,h=host.clientHeight;lab.forEach((x,i)=>{v.copy(x[0]).project(cam);const el=document.getElementById('f3l'+i);if(!el)return;el.style.display=v.z<1?'':'none';const hw=el.offsetWidth/2;el.style.left=Math.max(hw+6,Math.min(w-hw-6,(v.x+1)/2*w))+'px';el.style.top=Math.max(el.offsetHeight+50,Math.min(h-70,(1-v.y)/2*h))+'px';});
+  flows.forEach(f=>{for(let i=0;i<f.n;i++){f.off[i]=((f.off[i]+dt*f.sp)%1+1)%1;dummy.position.copy(f.curve.getPointAt(f.rev?1-f.off[i]:f.off[i]));dummy.scale.setScalar(0.8+0.3*Math.sin(f.off[i]*40+now/180));dummy.updateMatrix();f.im.setMatrixAt(i,dummy.matrix);}f.im.instanceMatrix.needsUpdate=true;});
+  renderer.render(scene,cam);const w=host.clientWidth,h=host.clientHeight;
+  lab.forEach((x,i)=>{v.copy(x[0]).project(cam);const el=document.getElementById('f3l'+i);if(!el)return;el.style.display=v.z<1?'':'none';const hw=el.offsetWidth/2;el.style.left=Math.max(hw+6,Math.min(w-hw-6,(v.x+1)/2*w))+'px';el.style.top=Math.max(el.offsetHeight+50,Math.min(h-70,(1-v.y)/2*h))+'px';});
   F3.raf=requestAnimationFrame(loop);};
- const ro=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);comp.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();});ro.observe(host);
+ const ro=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();});ro.observe(host);
  F3={renderer,ro,stop:false,raf:0};F3.raf=requestAnimationFrame(loop);}
 
 const dcToday=()=>new Date(Date.now()+5.5*36e5).toISOString().slice(0,10);
