@@ -108,3 +108,6 @@ Wait 10 seconds and open the site again, then login.
 - Live data every 5 minutes (built-in timer): 1 plant-list call + 1 live call per logger. Offline plants (no live data) are taken from the plant list.
 - Everything PVblink returns is stored: latest plant-list row, plant detail and live data on the inverter (shown in the inverter panel → "All data from the inverter cloud"), plus a 5-minute history in `rms_samples` (full raw data kept 7 days, numbers 180 days).
 - Login token is reused (12 h) – a new login only when the keys change.
+
+## Removed (planning now lives in PVERP)
+Route planner, Today board, Weekly planner and Area summary tabs were removed (code and APIs). The app now opens on ⚡ Generation. RMS tab shows a per-company table: total inverters, mapped to ERP project, data coming in the last hour, online now, last data.

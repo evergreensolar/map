@@ -121,19 +121,6 @@ details.fold>summary::before{content:'▸ ';color:var(--neon)}details.fold[open]
 .trow .nm{flex:1 1 180px}.trow a.call{color:var(--neon);text-decoration:none;font-family:var(--mono);font-size:12px}
 a.lnk{color:#eafffa;text-decoration:none;border-bottom:1px dashed rgba(56,240,200,.4)}a.lnk:hover{color:var(--neon)}
 @media print{.drawer{display:none}}
-/* Route planner */
-.rpside{width:380px;overflow:auto;padding:16px 18px 30px;background:rgba(8,15,21,.85);border-right:1px solid var(--line)}
-html[data-theme=light] .rpside{background:#f8fbfa}
-.srch{position:relative}.sres{position:absolute;left:0;right:0;top:100%;z-index:1500;background:var(--card2);border:1px solid var(--line);border-radius:10px;max-height:320px;overflow:auto;display:none;box-shadow:0 12px 30px rgba(0,0,0,.35)}
-html[data-theme=light] .sres{background:#fff}
-.sres div{padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--line2);font-size:12.5px}.sres div:hover{background:rgba(56,240,200,.08)}.sres i{font-style:normal;font:600 10px var(--mono);color:var(--cyan);margin-right:6px;text-transform:uppercase}
-.rstop{display:flex;gap:8px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px}
-.rstop .no{flex:0 0 26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#1de9b6,#22b8f0);color:#03140f;font:700 12px var(--mono);display:flex;align-items:center;justify-content:center}
-.rstop .tx{flex:1;min-width:0}.rstop .tx b{font-size:13px}.rstop .bt{display:flex;flex-direction:column;gap:2px}.rstop .bt button{padding:1px 7px;margin:0}
-.rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
-.rnum{background:none;border:0}.rnum b{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#1de9b6,#22b8f0);color:#03140f!important;font:700 12px var(--mono);box-shadow:0 0 0 2px #fff,0 0 12px rgba(56,240,200,.7)}
-.rnum.st b{background:#ffc34d}
-@media (max-width:760px){#routePage{flex-direction:column}.rpside{width:100%;max-height:none;border-right:0;border-bottom:1px solid var(--line)}#rmap{min-height:60vh}}
 /* Map work buckets */
 .mchips{display:block}.mgrp{display:grid;grid-template-columns:1fr;gap:4px;margin-bottom:8px}.mgt{font:600 10px var(--mono);letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin:2px 0}
 .mgrp.two{grid-template-columns:1fr 1fr}.mgrp.two .mgt{grid-column:1/-1}.mgrp.two .mchip{padding:6px 8px;font-size:12px}
@@ -158,6 +145,7 @@ html[data-theme=light] .sres{background:#fff}
 .bst{font:700 13px var(--head);letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
 table.pp{width:auto;border:0;box-shadow:none;background:transparent;margin:4px 0;font-size:12px}table.pp td{padding:2px 8px 2px 0;border:0}table.pp td:first-child{color:var(--muted)}
 details.pmore{margin-top:6px}details.pmore summary{cursor:pointer;color:var(--cyan);font-size:12px}
+table.bt tr.on td{background:rgba(56,240,200,.08)}table.bt td,table.bt th{white-space:nowrap}#rBrands{overflow-x:auto}
 /* AI core gauges */
 .core{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0 6px}
 .gauge{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 12px 12px;display:flex;align-items:center;gap:12px;box-shadow:var(--glow);overflow:hidden}
@@ -222,11 +210,11 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <label>Username</label><input id="lu"><label>Password</label><input id="lp" type="password" onkeydown="if(event.key==='Enter')login()">
 <button class="b" onclick="login()">Login</button><p id="lerr" style="color:red"></p></div></div>
 <header><b class="brand"><a href="/"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="#38f0c8" stroke-width="2.4" stroke-dasharray="80 15" stroke-linecap="round" transform="rotate(-60 20 20)"/><path d="M20 29c0-7 3-12 9-14-1 7-4 12-9 14zm0 0c0-5-2-9-7-11 0 6 3 10 7 11z" fill="#3ec7ff"/></svg><span>Smart Evergreen</span></a><small>AI · Field Ops</small></b>
-<button data-p="mapPage" class="on" onclick="show(this)">Map</button><button data-p="todayPage" onclick="show(this)">◉ Today</button><button data-p="routePage" onclick="show(this)">➜ Route planner</button><button data-p="planPage" onclick="show(this)">Weekly planner</button><button data-p="areaPage" onclick="show(this)">Area summary</button><button data-p="genPage" onclick="show(this)">⚡ Generation</button><button data-p="rmsPage" onclick="show(this)">RMS / Generation</button><button data-p="alertPage" onclick="show(this)">Alerts <span id="aBadge" style="background:#c62828;color:#fff;border-radius:10px;padding:0 6px;display:none"></span></button>
+<button data-p="mapPage" onclick="show(this)">Map</button><button data-p="genPage" class="on" onclick="show(this)">⚡ Generation</button><button data-p="rmsPage" onclick="show(this)">RMS / Generation</button><button data-p="alertPage" onclick="show(this)">Alerts <span id="aBadge" style="background:#c62828;color:#fff;border-radius:10px;padding:0 6px;display:none"></span></button>
 <button data-p="importPage" onclick="show(this)" class="adm">Import</button><button data-p="usersPage" onclick="show(this)" class="adm">Users</button>
 <button data-p="docsPage" onclick="show(this)">API Docs</button><button class="themebtn" onclick="toggleTheme()" title="Switch dark / normal theme">☀ Normal</button><span id="me"></span><button onclick="logout()">Logout</button></header>
 <main>
-<div id="mapPage" style="display:flex;flex:1">
+<div id="mapPage" style="display:none;flex:1">
 <div id="side">
 <div id="mWork"><h4 style="margin-top:2px">Work stage – one click</h4><div id="mChips" class="mchips"></div>
 <div id="mHead" class="small" style="margin-top:10px"></div>
@@ -246,8 +234,6 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <div class="leg"><span style="width:12px;height:12px;background:#d50000;transform:rotate(45deg)"></span>Maintenance</div><div class="leg"><span style="width:12px;height:12px;background:#0091ea;transform:rotate(45deg)"></span>Cleaning</div><div class="leg"><span style="width:12px;height:12px;background:#00c853;transform:rotate(45deg)"></span>AMC</div><h4>Totals</h4><div id="totals" class="small"></div>
 <h4>Nearby completed projects</h4><div class="small">Turn on, then click any spot on the map (customer's house).</div>
 <label><input type="checkbox" id="nearMode" style="width:auto"> Nearby mode</label><label>Radius (km)</label><input id="nearKm" type="number" value="3">
-<h4>Route plan (shown projects)</h4><label>Max stops</label><input id="maxStops" type="number" value="8">
-<button class="b" onclick="route()">Plan route from office</button><button class="b g" onclick="clearRoute()">Clear</button>
 <div id="list"></div></details></div>
 <div id="map"></div></div>
 <div id="genPage" style="display:none;flex:1;min-height:0">
@@ -260,13 +246,8 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <h4>Legend</h4><div id="gLeg" class="small"></div>
 <h4>Systems with open alerts</h4><div id="gList" class="small"></div></div>
 <div id="gmap" style="flex:1"></div></div>
-<div id="planPage" class="page"><h3>Area planner – club visits of the same area into one day</h3>
-<p class="small">Read-only view. Assignment and rescheduling are done in the ERP. Call customers listed under one area and shift them to the suggested date.</p>
-<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div><label>From</label><input type="date" id="pFrom"></div><div><label>Days</label><select id="pDays"><option>7</option><option>3</option><option>14</option><option>30</option></select></div>
-<div><label>Include</label><label><input type="checkbox" class="pk" value="SURVEY" checked style="width:auto"> Site survey</label><label><input type="checkbox" class="pk" value="MAINTENANCE" checked style="width:auto"> Maintenance</label><label><input type="checkbox" class="pk" value="CLEANING" checked style="width:auto"> Cleaning</label><label><input type="checkbox" class="pk" value="AMC" checked style="width:auto"> AMC</label></div>
-<div><button class="b" onclick="planner()">Show</button></div><div><button class="b g" onclick="window.print()">Print</button></div></div><div id="planBody"></div></div>
 <div id="rmsPage" class="page"><h3>Inverter remote monitoring</h3><div id="brandBox" class="small"></div>
-<div id="rCore" class="core"></div><div id="rStats" class="chips"></div>
+<h4 style="margin-top:14px">Inverters by company – mapped &amp; data coming</h4><div id="rBrands"></div><div id="rCore" class="core"></div><div id="rStats" class="chips"></div>
 <div class="toolbar"><input id="rFind" placeholder="Search customer, serial, city, phone…" oninput="rDraw()"><select id="rSort" onchange="rDraw()"><option value="status">Problems first</option><option value="gen">Lowest generation first</option><option value="name">Name A–Z</option><option value="kw">Biggest system first</option></select><button class="b g" onclick="rRefresh()">↻ Refresh now</button><button class="b g" onclick="rCsv()">⬇ CSV</button></div>
 <div id="rTbl"></div>
 <details id="unmapWrap" class="fold"><summary id="unmapSum">Auto-imported inverters</summary><div id="unmapBox"></div></details>
@@ -277,32 +258,12 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <div><label>Inverter serial *</label><input id="rSn"></div><div><label>Data logger serial</label><input id="rLog"></div><div><label>System kW</label><input id="rKw" type="number" style="width:80px"></div>
 <div><button class="b" onclick="rAdd()">Link</button></div></div></details>
 <details id="connWrap" class="fold"><summary>Inverter company connections (keys)</summary><div id="connBox"></div></details></div>
-<div id="routePage" style="display:none;flex:1;min-height:0">
-<div id="rpSide" class="rpside">
-<h4 style="margin-top:2px">1 · Start point (home / office / warehouse)</h4>
-<div class="srch"><input id="rpStartQ" placeholder="Search village, town, pincode, address…" oninput="rpFind('start')"><div id="rpStartRes" class="sres"></div></div>
-<div id="rpStartBox" class="small"></div>
-<div style="display:flex;gap:6px;margin-top:6px"><button class="mini" onclick="rpStartOffice()">Use office</button><button class="mini" onclick="rpPickMode('start')">Pick on map</button></div>
-<h4>2 · Add sites in visit order</h4>
-<div class="srch"><input id="rpQ" placeholder="Customer, phone, project ID, pincode — or any address" oninput="rpFind('stop')"><div id="rpRes" class="sres"></div></div>
-<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="mini" onclick="rpPickMode('stop')">+ Pick on map</button><button class="mini" onclick="rpOptimize()">⚡ Shortest order</button><label style="margin:0;display:flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="rpBack" style="width:auto;margin:0" onchange="rpDraw()"> Return to start</label></div>
-<div id="rpList"></div><div id="rpSum" class="small" style="margin-top:8px"></div>
-<h4>3 · Send to engineer / driver</h4>
-<div class="rpgrid"><div><label>Name</label><input id="rpPerson" placeholder="Engineer / driver"></div><div><label>WhatsApp number</label><input id="rpPhone" placeholder="10-digit mobile"></div>
-<div><label>Date</label><input id="rpDate" type="date"></div><div><label>Purpose</label><select id="rpPurpose"><option>Site survey</option><option>Installation</option><option>Material delivery</option><option>Service / maintenance</option><option>Cleaning</option><option>Other</option></select></div></div>
-<button class="b" onclick="rpWhatsApp()">Send route on WhatsApp</button>
-<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="b g" style="flex:1;margin:0" onclick="rpOpenMaps()">Open in Google Maps</button><button class="b g" style="flex:1;margin:0" onclick="rpCopy()">Copy message</button></div>
-<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="b g" style="flex:1;margin:0" onclick="rpSave()">Save route</button><button class="b g" style="flex:1;margin:0" onclick="rpClear()">New route</button></div>
-<h4>Saved routes</h4><div id="rpSaved" class="small"></div>
-</div><div id="rmap" style="flex:1"></div></div>
-<div id="todayPage" class="page"><h3>Today's action board</h3><p class="small">Everything that needs a person today – grouped by area so one engineer can cover nearby sites in one trip.</p>
-<div class="toolbar"><button class="b" onclick="waShare()">Share summary on WhatsApp</button><button class="b g" onclick="todayPage()">↻ Refresh</button><button class="b g" onclick="window.print()">Print</button></div><div id="tBody"></div></div>
 <div id="drawer" class="drawer"><div class="dhead"><div id="dTitle"></div><button class="mini" onclick="closeDev()">✕ Close</button></div><div id="dBody"></div></div>
 <div id="alertPage" class="page"><h3>Inverter alerts &amp; follow-up</h3>
 <p class="small">Alerts open automatically from RMS data and close automatically when the inverter is normal again. Orange cards = question due (asked again every 24 hours until resolved).</p>
 <div class="toolbar"><select id="aStatus" onchange="alertsPage()"><option value="OPEN">Open alerts</option><option value="RESOLVED">Resolved</option></select><input id="aFind" placeholder="Search customer, serial, area, phone…" oninput="aDraw()"><button class="b g" onclick="api('/api/rms/evaluate',{method:'POST',body:'{}'}).then(alertsPage)">Run performance check now</button></div>
 <div id="aChips" class="chips"></div><div id="aList"></div></div>
-<div id="areaPage" class="page"><h3>Area / Pincode summary</h3><p class="small">Use this to club site surveys of the same area on the same day.</p><div id="areaTbl"></div></div>
+
 <div id="importPage" class="page"><h3>Data check &amp; import</h3><div id="dataStatus"></div><h4>Excel import (until ERP API is live)</h4>
 <p class="small">Column names = field names in API Docs (e.g. project_id, customer_name, pincode, lat, lng, stage, stage_date ...). Spaces/case don't matter.</p>
 <label>Type</label><select id="impType" style="width:250px"><option>projects</option><option>enquiries</option><option>service</option><option>pincodes</option></select>

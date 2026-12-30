@@ -219,17 +219,6 @@ app.get('/api/nearby',auth(),W(async(req,res)=>{const lat=+req.query.lat,lng=+re
  rows.forEach(r=>r.distance_km=+dist(lat,lng,r.lat,r.lng).toFixed(2));res.json(rows.filter(r=>r.distance_km<=km).sort((a,b)=>a.distance_km-b.distance_km));}));
 app.get('/api/service',auth(),W(async(req,res)=>{const {type,from,to}=req.query;let s="SELECT * FROM service WHERE lat IS NOT NULL AND status NOT IN ('CLOSED','DONE','COMPLETED','CANCELLED','CANCELED','DELETED','REJECTED')",a=[];
  if(type){s+=' AND type IN (?)';a.push(String(type).split(','));}if(from){s+=' AND scheduled_date>=?';a.push(from);}if(to){s+=' AND scheduled_date<=?';a.push(to);}res.json(await q(s,a));}));
-app.get('/api/planner',auth(),W(async(req,res)=>{const days=Math.min(+(req.query.days||7),31),from=req.query.from||istDay();
- const to=new Date(new Date(from).getTime()+(days-1)*864e5).toISOString().slice(0,10);const kinds=String(req.query.kinds||'SURVEY,MAINTENANCE,CLEANING,AMC').split(',');let jobs=[];
- if(kinds.includes('SURVEY'))jobs.push(...await q(`SELECT 'SURVEY' kind,ext_id,customer,phone,address,pincode,area,lat,lng,engineer,team,stage status,COALESCE(survey_date,stage_date) date FROM projects
-  WHERE stage IN ('SURVEY_REQUESTED','SURVEY_SCHEDULED') AND (COALESCE(survey_date,stage_date) IS NULL OR COALESCE(survey_date,stage_date) BETWEEN ? AND ?)`,[from,to]));
- const st=kinds.filter(k=>k!=='SURVEY');
- if(st.length)jobs.push(...await q(`SELECT type kind,ext_id,customer,phone,address,pincode,area,lat,lng,engineer,team,status,scheduled_date date FROM service
-  WHERE status NOT IN ('CLOSED','DONE','COMPLETED','CANCELLED','CANCELED','DELETED','REJECTED') AND type IN (?) AND (scheduled_date IS NULL OR scheduled_date BETWEEN ? AND ?)`,[st,from,to]));
- const g={};jobs.forEach(j=>{const k=j.pincode||'NO-PINCODE';(g[k]=g[k]||{pincode:k,area:j.area,jobs:[]}).jobs.push(j);});
- const out=Object.values(g).map(x=>{x.jobs.sort((a,b)=>(a.date||'9')>(b.date||'9')?1:-1);x.count=x.jobs.length;x.dates=[...new Set(x.jobs.map(j=>j.date||'unscheduled'))];
-  x.can_club=x.count>1&&x.dates.length>1;x.suggested_date=x.jobs.map(j=>j.date).filter(Boolean)[0]||null;return x;}).sort((a,b)=>b.count-a.count);
- res.json({from,to,total:jobs.length,groups:out});}));
 // ---- Excel import ----
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:20e6}});
 app.post('/api/import/:type',auth(['admin','manager']),upload.single('file'),W(async(req,res)=>{const fn={projects:upsertProject,enquiries:upsertEnquiry,service:upsertService,pincodes:upsertPincode}[req.params.type];
@@ -289,35 +278,6 @@ app.post('/api/erp-pull/run',auth(['admin']),W(async(req,res)=>{const r=await er
 app.post('/api/rms/test/:brand',auth(['admin']),W(async(req,res)=>{const c=RMS.connectors[req.params.brand];if(!c)return res.status(404).json({error:'unknown'});
  try{if(!RMS.configured(req.params.brand))throw new Error('credentials not set');let msg='Connected';if(c.testInfo)msg=await c.testInfo();else if(c.token)await c.token();res.json({ok:true,message:msg});}catch(e){res.json({ok:false,message:e.message});}}));
 app.get('/api/rms/brands',auth(),(req,res)=>res.json(RMS.BRANDS.map(b=>({brand:b,configured:RMS.configured(b)}))));
-// ---- Route planner: search sites, search places, road distance, saved routes ----
-app.get('/api/route/search',auth(),W(async(req,res)=>{const t=String(req.query.q||'').trim();if(t.length<2)return res.json([]);const s='%'+t+'%';
- const pick=(kind,sql,args)=>q(sql,args).then(r=>r.map(x=>({kind,...x})));
- const r=(await Promise.all([
-  pick('Project',"SELECT ext_id ref,customer name,phone,address,area,pincode,lat,lng,stage_label info FROM projects WHERE stage NOT IN ('CANCELLED','DELETED') AND (customer LIKE ? OR ext_id LIKE ? OR phone LIKE ? OR pincode LIKE ? OR area LIKE ?) LIMIT 10",[s,s,s,s,s]),
-  pick('Enquiry',"SELECT ext_id ref,customer name,phone,NULL address,area,pincode,lat,lng,status info FROM enquiries WHERE COALESCE(status,'') NOT REGEXP 'cancel|delet|reject|lost|drop' AND (customer LIKE ? OR ext_id LIKE ? OR phone LIKE ? OR pincode LIKE ? OR area LIKE ?) LIMIT 10",[s,s,s,s,s]),
-  pick('Service','SELECT ext_id ref,customer name,phone,address,area,pincode,lat,lng,type info FROM service WHERE customer LIKE ? OR ext_id LIKE ? OR phone LIKE ? OR pincode LIKE ? OR area LIKE ? LIMIT 10',[s,s,s,s,s]),
-  pick('Inverter site','SELECT d.serial ref,COALESCE(p.customer,d.plant_name) name,p.phone,p.address,COALESCE(p.area,d.city) area,p.pincode,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,d.brand info FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.plant_name LIKE ? OR p.customer LIKE ? OR d.serial LIKE ? OR d.city LIKE ? OR p.phone LIKE ? LIMIT 10',[s,s,s,s,s])])).flat();
- res.json(r.slice(0,30));}));
-// Any place / address / village / pincode (OpenStreetMap Nominatim via our server; max 1 request per second)
-let geoLast=0;const geoCache={};
-app.get('/api/geo',auth(),W(async(req,res)=>{const t=String(req.query.q||'').trim().slice(0,120);if(t.length<3)return res.json([]);if(geoCache[t])return res.json(geoCache[t]);
- const w=geoLast+1100-Date.now();if(w>0)await new Promise(r=>setTimeout(r,w));geoLast=Date.now();
- const qs=/^\d{6}$/.test(t)?`postalcode=${t}&country=India`:`q=${encodeURIComponent(t)}&countrycodes=in`;
- let j=[];try{j=await (await fetch(`https://nominatim.openstreetmap.org/search?${qs}&format=json&limit=6`,{headers:{'User-Agent':'EvergreenSolar-FieldMap/1.0'},signal:AbortSignal.timeout(12000)})).json();}catch(e){return res.json([]);}
- res.json(geoCache[t]=(j||[]).map(x=>({name:x.display_name,lat:+x.lat,lng:+x.lon})));}));
-// Road distance / time / shape (free OSRM; falls back to straight lines in the browser if it fails)
-app.post('/api/route/road',auth(),W(async(req,res)=>{const pts=(req.body.points||[]).filter(p=>isFinite(p.lat)&&isFinite(p.lng)).slice(0,60);if(pts.length<2)return res.json({ok:false});
- try{const c=pts.map(p=>`${(+p.lng).toFixed(5)},${(+p.lat).toFixed(5)}`).join(';');
-  const j=await (await fetch(`https://router.project-osrm.org/route/v1/driving/${c}?overview=simplified&geometries=geojson&steps=false`,{headers:{'User-Agent':'EvergreenSolar-FieldMap/1.0'},signal:AbortSignal.timeout(12000)})).json();
-  const r=j.routes&&j.routes[0];if(!r)return res.json({ok:false});res.json({ok:true,km:r.distance/1000,min:r.duration/60,legs:(r.legs||[]).map(l=>({km:l.distance/1000,min:l.duration/60})),line:r.geometry.coordinates.map(([x,y])=>[y,x])});}
- catch(e){res.json({ok:false,error:e.message});}}));
-app.get('/api/routes',auth(),W(async(req,res)=>res.json(await q('SELECT id,name,route_date,person,phone,purpose,created_by,created_at FROM routes ORDER BY id DESC LIMIT 60'))));
-app.get('/api/routes/:id',auth(),W(async(req,res)=>{const r=await one('SELECT * FROM routes WHERE id=?',[req.params.id]);if(!r)return res.status(404).json({error:'not found'});r.data=JSON.parse(r.data||'{}');res.json(r);}));
-app.post('/api/routes',auth(['admin','manager','sales']),W(async(req,res)=>{const b=req.body||{},u=req.session.user.name||req.session.user.username;
- const row={name:String(b.name||'Route').slice(0,200),route_date:String(b.route_date||'').slice(0,10)||null,person:String(b.person||'').slice(0,120)||null,phone:String(b.phone||'').replace(/\D/g,'').slice(-10)||null,purpose:String(b.purpose||'').slice(0,40)||null,data:JSON.stringify({start:b.start,stops:(b.stops||[]).slice(0,60),back:!!b.back})};
- if(b.id){await q('UPDATE routes SET ? WHERE id=?',[row,b.id]);return res.json({ok:true,id:+b.id});}
- const r=await q('INSERT INTO routes SET ?',[{...row,created_by:u,created_at:now()}]);res.json({ok:true,id:r.insertId});}));
-app.delete('/api/routes/:id',auth(['admin','manager']),W(async(req,res)=>{await q('DELETE FROM routes WHERE id=?',[req.params.id]);res.json({ok:true});}));
 // One inverter: details + last 30 days + alert history (for the detail panel)
 app.get('/api/rms/devices/:id/history',auth(),W(async(req,res)=>{const d=await one('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.address,d.site_address) address,COALESCE(p.area,d.city) area,COALESCE(d.capacity_kw,p.capacity_kw) kw FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.id=?',[req.params.id]);
  if(!d)return res.status(404).json({error:'not found'});const from=new Date(Date.now()-30*864e5).toISOString().slice(0,10);

@@ -17,11 +17,12 @@ async function init(){try{ME=await api('/auth/me');}catch(e){return;}$('login').
  $('fTeam').innerHTML=opt(s.filters.teams);$('fEng').innerHTML=opt(s.filters.engineers);$('fSrc').innerHTML=opt(s.filters.sources);
  if(ME.role==='engineer'&&ME.team)$('fTeam').value=ME.team;await mBucket(MB);
  let t=location.hash.slice(1);if(!t)try{t=localStorage.getItem('ef_tab')||'';}catch(e){}
- const tb=t&&document.querySelector(`header button[data-p="${t}"]`);if(tb&&tb.style.display!=='none'&&t!=='mapPage')show(tb);bgStatus();}
+ const tb=(t&&document.querySelector(`header button[data-p="${t}"]`))||document.querySelector('header button[data-p="genPage"]'); // default: Generation (also when a removed tab was saved)
+ if(tb&&tb.style.display!=='none')show(tb);bgStatus();}
 function show(b){document.querySelectorAll('header button[data-p]').forEach(x=>x.classList.remove('on'));b.classList.add('on');
  try{history.replaceState(null,'','#'+b.dataset.p);localStorage.setItem('ef_tab',b.dataset.p);}catch(e){}LAST_REFRESH=Date.now();
- ['mapPage','todayPage','routePage','genPage','planPage','areaPage','rmsPage','alertPage','importPage','usersPage','docsPage'].forEach(p=>$(p).style.display='none');$(b.dataset.p).style.display=['mapPage','genPage','routePage'].includes(b.dataset.p)?'flex':'block';
- if(b.dataset.p=='mapPage')map.invalidateSize();if(b.dataset.p=='areaPage')areas();if(b.dataset.p=='planPage')planner();if(b.dataset.p=='rmsPage')rmsPage();if(b.dataset.p=='genPage')genPage();if(b.dataset.p=='alertPage')alertsPage();if(b.dataset.p=='usersPage')users();if(b.dataset.p=='importPage')dataStatus();if(b.dataset.p=='docsPage')docs();if(b.dataset.p=='todayPage')todayPage();if(b.dataset.p=='routePage')routePage();}
+ ['mapPage','genPage','rmsPage','alertPage','importPage','usersPage','docsPage'].forEach(p=>$(p).style.display='none');$(b.dataset.p).style.display=['mapPage','genPage'].includes(b.dataset.p)?'flex':'block';
+ if(b.dataset.p=='mapPage')map.invalidateSize();if(b.dataset.p=='rmsPage')rmsPage();if(b.dataset.p=='genPage')genPage();if(b.dataset.p=='alertPage')alertsPage();if(b.dataset.p=='usersPage')users();if(b.dataset.p=='importPage')dataStatus();if(b.dataset.p=='docsPage')docs();}
 const fmt=d=>d?d.split('-').reverse().join('/'):'-';
 async function load(keepView){const st=[...$('fStage').selectedOptions].map(o=>o.value).join(',');const q=new URLSearchParams({stage:st,from:$('fFrom').value,to:$('fTo').value,team:$('fTeam').value,engineer:$('fEng').value,datefield:$('fDateField').value});
  projLayer.clearLayers();enqLayer.clearLayers();projects=[];const cnt={};
@@ -42,21 +43,6 @@ map.on('click',async e=>{if(!$('nearMode').checked)return;nearLayer.clearLayers(
  r.forEach(p=>L.circleMarker([p.lat,p.lng],{radius:9,color:'#000',weight:2,fillColor:'#2e9e44',fillOpacity:1}).bindPopup(`<b>${p.customer}</b><br>${p.capacity_kw||''} kW, completed ${fmt(p.completion_date)}<br>${p.distance_km} km away`).addTo(nearLayer));
  $('list').innerHTML=`<b>${r.length} completed projects within ${km} km</b><br>`+r.map(p=>`${p.customer} – ${p.capacity_kw||'?'} kW – ${p.distance_km} km`).join('<br>');});
 function km(a,b){const t=Math.PI/180,x=Math.sin((b[0]-a[0])*t/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin((b[1]-a[1])*t/2)**2;return 12742*Math.asin(Math.sqrt(x));}
-function route(){clearRoute();let pts=projects.map(p=>({p,c:[p.lat,p.lng]})),cur=ME.office.split(',').map(Number),start=cur,out=[],tot=0,max=+$('maxStops').value||8;
- while(pts.length&&out.length<max){let bi=0,bd=1e9;pts.forEach((x,i)=>{const d=km(cur,x.c);if(d<bd){bd=d;bi=i;}});tot+=bd;out.push({...pts[bi],d:bd});cur=pts[bi].c;pts.splice(bi,1);}
- if(!out.length)return alert('No projects shown');routeLine=L.polyline([start,...out.map(o=>o.c)],{color:'#ff5722',weight:4,dashArray:'6'}).addTo(map);map.fitBounds(routeLine.getBounds().pad(.1));
- $('list').innerHTML=`<b>Approx. ${tot.toFixed(1)} km (straight line)</b><ol>`+out.map(o=>`<li>${o.p.customer} – ${NAMES[o.p.stage]} – ${o.d.toFixed(1)} km</li>`).join('')+'</ol>';}
-function clearRoute(){if(routeLine)map.removeLayer(routeLine);routeLine=null;$('list').innerHTML='';}
-async function areas(){const s=await api('/api/summary');$('areaTbl').innerHTML=`<p>Total enquiries: <b>${s.totalEnquiries}</b> | Pincodes waiting for location: ${s.ungeocoded}</p><table><tr><th>Pincode</th><th>Area</th><th>Enquiries</th><th>Survey pending</th><th>Design</th><th>Agreement</th><th>Dispatch pending</th><th>Install pending</th><th>Net metering</th><th>Completed</th><th>Open service</th><th>Total projects</th></tr>`+
- s.byArea.map(r=>`<tr><td>${r.pincode}</td><td>${r.area||''}</td><td>${r.enquiries}</td><td>${r.survey_pending}</td><td>${r.design_pending}</td><td>${r.agreement_pending}</td><td>${r.dispatch_pending}</td><td>${r.install_pending}</td><td>${r.netmeter_pending}</td><td>${r.completed}</td><td>${r.service_open}</td><td>${r.total}</td></tr>`).join('')+'</table>';}
-async function planner(){if(!$('pFrom').value)$('pFrom').value=new Date().toISOString().slice(0,10);
- const kinds=[...document.querySelectorAll('.pk:checked')].map(x=>x.value).join(',');
- const r=await api('/api/planner?'+new URLSearchParams({from:$('pFrom').value,days:$('pDays').value,kinds}));
- $('planBody').innerHTML=`<p><b>${fmt(r.from)} to ${fmt(r.to)}</b> – ${r.total} visits in ${r.groups.length} areas</p>`+r.groups.map(g=>`<div style="border:1px solid #ccc;border-radius:6px;margin:10px 0;padding:8px;${g.can_club?'border-left:6px solid #fb8c00':''}">
- <b>Pincode ${g.pincode}</b> ${g.area?'– '+g.area:''} – <b>${g.count} visits</b> on ${g.dates.length} different day(s)
- ${g.can_club?`<span style="background:#fff3e0;padding:2px 6px;border-radius:4px;margin-left:6px">Can club into one day – suggested: <b>${fmt(g.suggested_date)}</b></span>`:''}
- <table style="margin-top:6px"><tr><th>Date</th><th>Type</th><th>Customer</th><th>Phone</th><th>Address</th><th>Engineer</th><th>Status</th><th>ID</th></tr>
- ${g.jobs.map(j=>`<tr><td>${fmt(j.date)}</td><td><span style="color:${KIND[j.kind]}">■</span> ${j.kind}</td><td>${j.customer||''}</td><td><a href="tel:${j.phone||''}">${j.phone||''}</a></td><td>${j.address||''}</td><td>${j.engineer||'-'}</td><td>${NAMES[j.status]||j.status||''}</td><td>${j.ext_id}</td></tr>`).join('')}</table></div>`).join('');}
 const LABEL={GROWATT:'Growatt',SOLARMAN:'Deye (Solarman)',SUNGROW:'Sungrow (iSolarCloud)',PVBLINK:'PVblink'};
 async function connPage(){if(ME.role!=='admin'){$('connWrap').style.display='none';return;}const st=await api('/api/rms/settings');
  $('connWrap').open=!st.some(b=>b.configured);$('connBox').innerHTML='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">'+st.map(b=>`<div style="border:1px solid #ccc;border-radius:6px;padding:8px;width:260px">
@@ -65,9 +51,9 @@ async function connPage(){if(ME.role!=='admin'){$('connWrap').style.display='non
  <button class="b" onclick="connSave('${b.brand}',this)">Save</button><button class="b g" onclick="connTest('${b.brand}')">Test connection</button></div>`).join('')+'</div><p class="small">Secrets are stored on the server only and never shown again. Leave a secret box empty to keep the saved value.</p>';}
 async function connSave(brand,btn){const o={};btn.parentElement.querySelectorAll('input[data-k]').forEach(i=>{if(i.value)o[i.dataset.k]=i.value;});await api('/api/rms/settings',{method:'POST',body:JSON.stringify(o)});connPage();rmsPage(true);}
 async function connTest(brand){const r=await api('/api/rms/test/'+brand,{method:'POST'});alert(LABEL[brand]+': '+r.message);}
-async function rmsPage(skipConn){if(!skipConn)connPage();unmapped();const b=await api('/api/rms/brands');$('brandBox').innerHTML='API status: '+b.map(x=>`${x.brand==='SOLARMAN'?'DEYE/Solarman':x.brand}: <b style="color:${x.configured?'green':'red'}">${x.configured?'connected':'key not set'}</b>`).join(' | ');
+async function rmsPage(skipConn){if(!skipConn)connPage();unmapped();const b=await api('/api/rms/brands');RBRANDS=b;$('brandBox').innerHTML='API status: '+b.map(x=>`${x.brand==='SOLARMAN'?'DEYE/Solarman':x.brand}: <b style="color:${x.configured?'green':'red'}">${x.configured?'connected':'key not set'}</b>`).join(' | ');
  RDATA=await api('/api/rms/devices');rDraw();}
-let RDATA=[],RF='',RVIEW=[];
+let RDATA=[],RF='',RVIEW=[],RB='',RBRANDS=[];
 const f2=(v,d=1)=>v==null||v===''||isNaN(+v)?'–':(+v).toFixed(d).replace(/\.0+$/,'');
 function ago(t){if(!t)return'never';const m=Math.round((Date.now()-new Date(t))/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago';}
 function rState(x){if(x.last_error&&!/^ALARM/.test(x.last_error))return['err','No data'];if(x.last_error)return['bad','Alarm'];if(x.online===1)return['ok','Online'];if(x.online===0)return['bad','Offline'];return['wait','Idle (night)'];}
@@ -85,7 +71,7 @@ function rDraw(){const low=+(window.LOWGEN||2.5),late=new Date().getHours()>=17,
  rCore(late,low);
  const chips=[['','All'],['ok','Online'],['bad','Offline / no data'],['alerts','With alerts'],...(late?[['low','Low generation today']]:[]),['unlinked','Not linked'],['ow','Out of warranty']];
  $('rStats').innerHTML=chips.map(([k,t])=>`<button class="chip ${RF===k?'on':''} c-${k||'all'}" onclick="RF='${k}';rDraw()"><b>${cnt(k)}</b>${t}</button>`).join('');
- let l=RDATA.filter(tests[RF]||tests['']).filter(x=>!qq||`${x.customer||''} ${x.serial} ${x.logger_serial||''} ${x.area||''} ${x.phone||''} ${x.project_ext_id||''} ${x.pincode||''}`.toLowerCase().includes(qq));
+ rBrandTable();let l=RDATA.filter(x=>!RB||x.brand===RB).filter(tests[RF]||tests['']).filter(x=>!qq||`${x.customer||''} ${x.serial} ${x.logger_serial||''} ${x.area||''} ${x.phone||''} ${x.project_ext_id||''} ${x.pincode||''}`.toLowerCase().includes(qq));
  const rank=x=>({err:0,bad:0,wait:2,ok:3})[rState(x)[0]]-(x.alerts?1:0)+(x.no_alerts?4:0),srt=$('rSort').value;
  RVIEW=l;l.sort(srt==='name'?(a,b)=>(a.customer||'').localeCompare(b.customer||''):srt==='kw'?(a,b)=>(+b.kw||0)-(+a.kw||0):srt==='gen'?(a,b)=>(yieldOf(a)??99)-(yieldOf(b)??99):(a,b)=>rank(a)-rank(b)||(yieldOf(a)??99)-(yieldOf(b)??99));
  const canEdit=['admin','manager'].includes(ME.role);
@@ -117,7 +103,7 @@ let LAST_REFRESH=Date.now();const REFRESH_MS=5*60e3;
 async function autoRefresh(force){if(!ME||document.hidden)return;const a=document.activeElement;if(!force&&a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
  if(!force&&Date.now()-LAST_REFRESH<REFRESH_MS)return;LAST_REFRESH=Date.now();const p=document.querySelector('header button.on')?.dataset.p;
  try{if(p==='mapPage'){if(MB==='ADV')await load(true);else await mBucket(0,true);}else if(p==='genPage'&&GMAP){GDATA=await api('/api/gen/map');genDraw(false);}else if(p==='rmsPage')await rmsPage(true);
-  else if(p==='alertPage')await alertsPage();else if(p==='todayPage')await todayPage();else if(p==='areaPage')await areas();badge();bgStatus();}catch(e){}}
+  else if(p==='alertPage')await alertsPage();badge();bgStatus();}catch(e){}}
 setInterval(autoRefresh,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoRefresh();});
 async function bgStatus(){try{const s=await api('/api/bg-status');const m=s.last_tick?Math.round((Date.now()-Date.parse(s.last_tick))/60000):null;
  let el=$('bgSt');if(!el){el=document.createElement('span');el.id='bgSt';el.style.cssText='font-size:11px;margin:0 8px;opacity:.85';$('me').before(el);}
@@ -222,110 +208,6 @@ async function dev(id){const r=await api('/api/rms/devices/'+id+'/history');if(r
   return sec?`<h4>All data from the inverter cloud</h4>${sec}`:'';})()}
  <h4>Alert history</h4>${r.alerts.length?r.alerts.map(a=>`<div class="tgrp"><b style="color:${ATYPE[a.type]||'var(--ink)'}">${ANAME[a.type]||a.type}</b> <span class="pill ${a.status==='OPEN'?'p-bad':'p-ok'}">${a.status}</span><div class="sub">${a.message||''}</div><div class="sub">${new Date(a.opened_at).toLocaleString('en-IN')}${a.resolved_at?' → '+new Date(a.resolved_at).toLocaleString('en-IN')+' ('+(a.resolved_by||'')+')':''}${a.engineer?' · Engineer: '+a.engineer:''}</div></div>`).join(''):'<p class="small">No alerts so far 🎉</p>'}`;
  $('drawer').classList.add('open');}
-// ---------- Today's action board ----------
-let TODAY=null;
-async function todayPage(){const [devs,als]=await Promise.all([api('/api/rms/devices'),api('/api/alerts?status=OPEN')]);RDATA=devs;
- const byArea=l=>{const g={};l.forEach(x=>{const k=(x.area||'Unknown area').split(',')[0].trim();(g[k]=g[k]||[]).push(x);});return Object.entries(g).sort((a,b)=>b[1].length-a[1].length);};
- const off=devs.filter(x=>x.online===0&&!x.no_alerts),nodata=devs.filter(x=>x.last_error&&!/^ALARM/.test(x.last_error)),due=als.filter(a=>a.due),
-  clean=als.filter(a=>a.type==='CLEANING'||a.type==='LOW_GEN'),fault=als.filter(a=>a.type==='FAULT'),grid=als.filter(a=>a.type==='GRID');
- const withY=devs.filter(x=>x.kw&&x.today_kwh!=null).map(x=>({...x,y:x.today_kwh/x.kw})).sort((a,b)=>b.y-a.y);
- const on=devs.filter(x=>x.online===1).length,live=devs.reduce((a,x)=>a+(+x.last_power_kw||0),0),tk=devs.reduce((a,x)=>a+(+x.today_kwh||0),0);
- TODAY={on,n:devs.length,live,tk,off,due,clean,fault,grid,nodata,byArea};
- const row=x=>`<div class="trow"><div class="nm"><a href="#" class="lnk" onclick="dev(${x.id});return false">${x.customer||x.serial}</a><div class="sub">${x.brand} · ${x.serial}${x.offline_since?' · offline since '+new Date(x.offline_since).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):''}</div></div>${x.phone?`<a class="call" href="tel:${x.phone}">📞 ${x.phone}</a>`:''}</div>`;
- const devOf=a=>devs.find(d=>d.serial===a.serial)||{id:0,serial:a.serial,customer:a.customer,brand:a.brand,area:a.area,phone:a.phone};
- const sec=(title,list,empty)=>`<div class="tsec"><h4>${title} (${list.length})</h4>${list.length?byArea(list).map(([ar,l])=>`<div class="tgrp"><div class="ar">${ar} · ${l.length} <button class="mini" style="float:right" onclick='routeFrom(${JSON.stringify(l.map(x=>x.serial))})'>➜ Plan route</button></div>${l.map(row).join('')}</div>`).join(''):`<p class="small">${empty}</p>`}</div>`;
- $('tBody').innerHTML=`<div class="core">${[[`${on}/${devs.length}`,'Online now'],[`${live.toFixed(1)} kW`,'Live power'],[`${Math.round(tk)} kWh`,'Generated today'],[String(off.length),'Offline'],[String(due.length),'Questions due']].map(([v,l])=>`<div class="gauge"><div><div class="gv">${v}</div><div class="gl">${l}</div></div></div>`).join('')}</div>
- ${sec('⚠ Inverter faults – engineer needed',fault.map(devOf),'No inverter faults.')}
- ${sec('● Offline now',off,'Nothing offline right now.')}
- ${sec('🧽 Cleaning / low generation – plan visits by area',clean.map(devOf),'No cleaning or low-generation alerts.')}
- ${sec('⚡ Grid / power cut (no engineer, wait)',grid.map(devOf),'No grid faults.')}
- ${sec('❓ Follow-up questions due',due.map(devOf),'No questions due.')}
- ${nodata.length?sec('No data from inverter cloud',nodata,''):''}
- <div class="tsec"><h4>Best & weakest today (kWh per kW)</h4><div class="two-col" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
-  <div class="tgrp"><div class="ar">Top 5</div>${withY.slice(0,5).map(x=>`<div class="trow"><div class="nm"><a href="#" class="lnk" onclick="dev(${x.id});return false">${x.customer||x.serial}</a></div><b style="color:var(--ok)">${x.y.toFixed(2)}</b></div>`).join('')||'<p class="small">–</p>'}</div>
-  <div class="tgrp"><div class="ar">Weakest 5 (online)</div>${withY.filter(x=>x.online===1).slice(-5).reverse().map(x=>`<div class="trow"><div class="nm"><a href="#" class="lnk" onclick="dev(${x.id});return false">${x.customer||x.serial}</a></div><b style="color:var(--amber)">${x.y.toFixed(2)}</b></div>`).join('')||'<p class="small">–</p>'}</div></div></div>`;}
-function waShare(){if(!TODAY)return;const t=TODAY,dt=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
- const names=(l,max=15)=>t.byArea(l).map(([ar,x])=>`• ${ar}: ${x.slice(0,max).map(y=>y.customer||y.serial).join(', ')}`).join('\n');
- const devOf=a=>RDATA.find(d=>d.serial===a.serial)||{customer:a.customer,serial:a.serial,area:a.area};
- let m=`*Smart Evergreen – ${dt}*\nOnline ${t.on}/${t.n} · Live ${t.live.toFixed(1)} kW · Today ${Math.round(t.tk)} kWh`;
- if(t.fault.length)m+=`\n\n*Faults – engineer needed (${t.fault.length})*\n`+names(t.fault.map(devOf));
- if(t.off.length)m+=`\n\n*Offline (${t.off.length})*\n`+names(t.off);
- if(t.clean.length)m+=`\n\n*Cleaning / low generation (${t.clean.length})*\n`+names(t.clean.map(devOf));
- if(t.grid.length)m+=`\n\n*Grid fault – wait (${t.grid.length})*\n`+names(t.grid.map(devOf));
- if(t.due.length)m+=`\n\nFollow-up questions due: ${t.due.length}`;
- window.open('https://wa.me/?text='+encodeURIComponent(m.slice(0,3500)),'_blank','noopener');}
-
-// ---------- Route planner ----------
-let RMAP,RLAY,RP={start:null,stops:[],id:null},RPICK=null,RROAD=null,rpT;
-const OFFICE=()=>{const o=String(ME?.office||'22.6470,88.4400').split(',').map(Number);return{name:'Evergreen Solar office',lat:o[0],lng:o[1]};};
-async function routePage(){if(!RMAP){RMAP=L.map('rmap').setView([22.65,88.45],10);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(RMAP);RLAY=L.layerGroup().addTo(RMAP);
-  RMAP.on('click',async e=>{if(!RPICK)return;const p={name:'Pinned location',lat:+e.latlng.lat.toFixed(6),lng:+e.latlng.lng.toFixed(6)};if(RPICK==='start')RP.start=p;else RP.stops.push(p);RPICK=null;$('rmap').style.cursor='';rpDraw();});
-  if(!$('rpDate').value)$('rpDate').value=new Date(Date.now()+864e5).toISOString().slice(0,10);}
- setTimeout(()=>RMAP.invalidateSize(),60);if(!RP.start)RP.start=OFFICE();rpDraw();rpSaved();}
-function rpPickMode(m){RPICK=m;$('rmap').style.cursor='crosshair';alert(m==='start'?'Click on the map where the engineer starts (home / office).':'Click on the map to add a site.');}
-function rpStartOffice(){RP.start=OFFICE();rpDraw();}
-function rpFind(which){clearTimeout(rpT);const inp=$(which==='start'?'rpStartQ':'rpQ'),box=$(which==='start'?'rpStartRes':'rpRes'),t=inp.value.trim();if(t.length<2){box.style.display='none';return;}
- rpT=setTimeout(async()=>{const [sites,places]=await Promise.all([which==='stop'?api('/api/route/search?q='+encodeURIComponent(t)):Promise.resolve([]),t.length>=3?api('/api/geo?q='+encodeURIComponent(t)).catch(()=>[]):Promise.resolve([])]);
-  window._rpRes=[...sites.map(x=>({...x,src:'site'})),...places.map(x=>({kind:'Place',name:x.name.split(',').slice(0,3).join(','),address:x.name,lat:x.lat,lng:x.lng,src:'place'}))];
-  box.innerHTML=window._rpRes.map((x,i)=>`<div onclick="rpPick('${which}',${i})"><i>${x.kind}</i><b>${x.name||x.ref||''}</b>${x.phone?' · '+x.phone:''}<div class="sub">${[x.ref&&x.src==='site'?x.ref:'',x.area,x.pincode,x.info].filter(Boolean).join(' · ')}${x.lat==null?' · <span style="color:var(--amber)">no location yet</span>':''}</div></div>`).join('')||'<div class="sub">Nothing found</div>';box.style.display='block';},350);}
-async function rpPick(which,i){const x=window._rpRes[i];$(which==='start'?'rpStartRes':'rpRes').style.display='none';$(which==='start'?'rpStartQ':'rpQ').value='';
- let p={name:x.name||x.ref,phone:x.phone||'',address:x.src==='place'?x.address:[x.address,x.area,x.pincode].filter(Boolean).join(', '),ref:x.src==='site'?x.ref:'',kind:x.kind,lat:x.lat,lng:x.lng};
- if(p.lat==null&&(x.pincode||x.area)){const g=await api('/api/geo?q='+encodeURIComponent(x.pincode||x.area)).catch(()=>[]);if(g[0]){p.lat=g[0].lat;p.lng=g[0].lng;p.approx=true;}}
- if(p.lat==null)return alert('This site has no location yet. Add it with "Pick on map" instead.');
- if(which==='start')RP.start=p;else RP.stops.push(p);rpDraw();}
-function rpMove(i,d){const j=i+d;if(j<0||j>=RP.stops.length)return;[RP.stops[i],RP.stops[j]]=[RP.stops[j],RP.stops[i]];rpDraw();}
-function rpDel(i){RP.stops.splice(i,1);rpDraw();}
-function rpOptimize(){if(RP.stops.length<3&&!RP.start)return;const s=RP.start,l=[...RP.stops],back=$('rpBack').checked,D=(a,b)=>dist(a.lat,a.lng,b.lat,b.lng);
- let cur=s,ord=[];while(l.length){let bi=0;l.forEach((x,i)=>{if(D(cur,x)<D(cur,l[bi]))bi=i;});cur=l.splice(bi,1)[0];ord.push(cur);}
- const len=o=>{let t=D(s,o[0]);for(let i=1;i<o.length;i++)t+=D(o[i-1],o[i]);return t+(back?D(o[o.length-1],s):0);};
- let imp=true;while(imp){imp=false;for(let i=0;i<ord.length-1;i++)for(let k=i+1;k<ord.length;k++){const n=[...ord.slice(0,i),...ord.slice(i,k+1).reverse(),...ord.slice(k+1)];if(len(n)<len(ord)-1e-6){ord=n;imp=true;}}}
- RP.stops=ord;rpDraw();}
-function dist(a,b,c,d){const t=Math.PI/180,x=Math.sin((c-a)*t/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin((d-b)*t/2)**2;return 12742*Math.asin(Math.sqrt(x));}
-function rpPts(){const p=[RP.start,...RP.stops].filter(Boolean);if($('rpBack').checked&&RP.start&&RP.stops.length)p.push(RP.start);return p;}
-async function rpDraw(){const s=RP.start;$('rpStartBox').innerHTML=s?`<div class="rstop"><div class="no" style="background:#ffc34d">S</div><div class="tx"><b>${s.name}</b><div class="sub">${s.address||(s.lat.toFixed(4)+', '+s.lng.toFixed(4))}</div></div></div>`:'';
- $('rpList').innerHTML=RP.stops.map((x,i)=>`<div class="rstop"><div class="no">${i+1}</div><div class="tx"><b>${x.name}</b>${x.kind?` <span class="tag">${x.kind}</span>`:''}<div class="sub">${[x.phone,x.address].filter(Boolean).join(' · ')}${x.approx?' · <span style="color:var(--amber)">approx. (pincode)</span>':''}</div><div class="sub" id="leg${i}"></div></div>
-  <div class="bt"><button class="mini" onclick="rpMove(${i},-1)">▲</button><button class="mini" onclick="rpMove(${i},1)">▼</button><button class="mini del" onclick="rpDel(${i})">✕</button></div></div>`).join('')||'<p class="small">No sites yet – search above or pick on the map.</p>';
- if(!RMAP)return;RLAY.clearLayers();const pts=rpPts();
- if(s)L.marker([s.lat,s.lng],{icon:L.divIcon({className:'rnum st',html:'<b>S</b>',iconSize:[26,26]})}).bindPopup('<b>Start</b><br>'+s.name).addTo(RLAY);
- RP.stops.forEach((x,i)=>L.marker([x.lat,x.lng],{icon:L.divIcon({className:'rnum',html:`<b>${i+1}</b>`,iconSize:[26,26]})}).bindPopup(`<b>${i+1}. ${x.name}</b><br>${x.phone||''}<br>${x.address||''}`).addTo(RLAY));
- if(pts.length>1){const line=L.polyline(pts.map(p=>[p.lat,p.lng]),{color:'#38f0c8',weight:3,dashArray:'6 6',opacity:.8}).addTo(RLAY);RMAP.fitBounds(line.getBounds().pad(.15));}
- else if(s)RMAP.setView([s.lat,s.lng],11);
- // straight-line estimate first, then real road distance if available
- let km=0;for(let i=1;i<pts.length;i++)km+=dist(pts[i-1].lat,pts[i-1].lng,pts[i].lat,pts[i].lng)*1.3;
- $('rpSum').innerHTML=pts.length>1?`≈ ${km.toFixed(0)} km · ≈ ${fmtMin(km/28*60)} driving (estimate)`:'';RROAD=null;
- if(pts.length>1){const key=JSON.stringify(pts.map(p=>[p.lat,p.lng]));const r=await api('/api/route/road',{method:'POST',body:JSON.stringify({points:pts})}).catch(()=>({}));
-  if(r.ok&&key===JSON.stringify(rpPts().map(p=>[p.lat,p.lng]))){RROAD=r;L.polyline(r.line,{color:'#3ec7ff',weight:5,opacity:.85}).addTo(RLAY);
-   $('rpSum').innerHTML=`Road distance <b>${r.km.toFixed(1)} km</b> · driving <b>${fmtMin(r.min)}</b> · ${RP.stops.length} stops`;
-   r.legs.forEach((l,i)=>{const e=$('leg'+i);if(e)e.textContent=`↳ ${l.km.toFixed(1)} km · ${fmtMin(l.min)} from previous`;});}}}
-const fmtMin=m=>m<60?Math.round(m)+' min':Math.floor(m/60)+' h '+Math.round(m%60)+' min';
-// Google Maps allows ~9 waypoints per link → long routes are split into parts
-function rpLinks(){const pts=rpPts();if(pts.length<2)return[];const ll=p=>`${(+p.lat).toFixed(6)},${(+p.lng).toFixed(6)}`,out=[];
- for(let i=0;i<pts.length-1;i+=10){const seg=pts.slice(i,i+11);const o=seg[0],d=seg[seg.length-1],w=seg.slice(1,-1);
-  out.push(`https://www.google.com/maps/dir/?api=1&origin=${ll(o)}&destination=${ll(d)}${w.length?'&waypoints='+encodeURIComponent(w.map(ll).join('|')):''}&travelmode=driving`);}
- return out;}
-function rpMsg(){const s=RP.start,links=rpLinks(),d=$('rpDate').value?new Date($('rpDate').value).toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short'}):'';
- let m=`*${$('rpPurpose').value} route${d?' – '+d:''}*${$('rpPerson').value?'\n'+$('rpPerson').value:''}\n\n*Start:* ${s?s.name:''}`;
- RP.stops.forEach((x,i)=>{m+=`\n\n*${i+1}. ${x.name}*`+(x.phone?`\n📞 ${x.phone}`:'')+(x.address?`\n📍 ${x.address}`:'')+(x.ref?`\nRef: ${x.ref}`:'')+`\nMap: https://maps.google.com/?q=${(+x.lat).toFixed(6)},${(+x.lng).toFixed(6)}`;});
- if($('rpBack').checked)m+=`\n\n*Return to start*`;
- if(RROAD)m+=`\n\nTotal ≈ ${RROAD.km.toFixed(0)} km · ${fmtMin(RROAD.min)} driving`;
- m+=`\n\n*Full route (tap to navigate):*\n`+links.map((l,i)=>(links.length>1?`Part ${i+1}: `:'')+l).join('\n');
- return m+`\n\n– Evergreen Solar · 7074833525`;}
-function rpCheck(){if(!RP.start||!RP.stops.length){alert('Add a start point and at least one site.');return false;}return true;}
-function rpWhatsApp(){if(!rpCheck())return;const ph=$('rpPhone').value.replace(/\D/g,'').slice(-10);window.open(`https://wa.me/${ph?'91'+ph:''}?text=${encodeURIComponent(rpMsg())}`,'_blank','noopener');}
-function rpOpenMaps(){if(!rpCheck())return;rpLinks().forEach(l=>window.open(l,'_blank','noopener'));}
-async function rpCopy(){if(!rpCheck())return;try{await navigator.clipboard.writeText(rpMsg());alert('Message copied – paste it anywhere.');}catch(e){prompt('Copy this message:',rpMsg());}}
-async function rpSave(){if(!rpCheck())return;const name=prompt('Route name',`${$('rpPurpose').value} – ${$('rpPerson').value||'engineer'} – ${$('rpDate').value}`);if(!name)return;
- const r=await api('/api/routes',{method:'POST',body:JSON.stringify({id:RP.id,name,route_date:$('rpDate').value,person:$('rpPerson').value,phone:$('rpPhone').value,purpose:$('rpPurpose').value,start:RP.start,stops:RP.stops,back:$('rpBack').checked})});
- if(r.error)return alert(r.error);RP.id=r.id;rpSaved();}
-async function rpSaved(){const l=await api('/api/routes').catch(()=>[]);$('rpSaved').innerHTML=l.map(r=>`<div class="trow"><div class="nm"><a href="#" class="lnk" onclick="rpLoad(${r.id});return false">${r.name}</a><div class="sub">${r.route_date||''} · ${r.person||''} · by ${r.created_by||''}</div></div>${['admin','manager'].includes(ME.role)?`<button class="mini del" onclick="rpDelSaved(${r.id})">✕</button>`:''}</div>`).join('')||'No saved routes yet.';}
-async function rpLoad(id){const r=await api('/api/routes/'+id);RP={start:r.data.start,stops:r.data.stops||[],id:r.id};$('rpBack').checked=!!r.data.back;$('rpPerson').value=r.person||'';$('rpPhone').value=r.phone||'';$('rpDate').value=r.route_date||'';if(r.purpose)$('rpPurpose').value=r.purpose;rpDraw();}
-async function rpDelSaved(id){if(!confirm('Delete this saved route?'))return;await api('/api/routes/'+id,{method:'DELETE'});if(RP.id===id)RP.id=null;rpSaved();}
-function rpClear(){RP={start:OFFICE(),stops:[],id:null};$('rpPerson').value='';$('rpPhone').value='';rpDraw();}
-// From Today board: plan a route for one area
-function routeFrom(serials){const add=RDATA.filter(d=>serials.includes(d.serial)&&d.lat!=null).map(d=>({name:d.customer||d.serial,phone:d.phone||'',address:[d.area,d.pincode].filter(Boolean).join(', '),ref:d.serial,kind:'Inverter site',lat:+d.lat,lng:+d.lng}));
- if(!add.length)return alert('These sites have no location yet.');RP.stops=add;RP.id=null;$('rpPurpose').value='Service / maintenance';show(document.querySelector('header button[data-p=routePage]'));setTimeout(rpOptimize,300);}
-document.addEventListener('click',e=>{if(!e.target.closest('.srch'))document.querySelectorAll('.sres').forEach(b=>b.style.display='none');});
-
 // ---------- Data check (what arrived from ERP / Excel) ----------
 async function dataStatus(){const d=await api('/api/data-status');if(d.error){$('dataStatus').innerHTML='';return;}
  const card=(t,x)=>`<div class="gauge"><div><div class="gv">${x.n}</div><div class="gl">${t}</div><div class="sub" style="color:${x.n-x.located?'var(--amber)':'var(--ok)'}">${x.located||0} on map${x.n-x.located?` · ${x.n-x.located} no location`:''}</div></div></div>`;
@@ -370,21 +252,32 @@ function mFilters(){for(const [id,f,lab] of [['mCoord','coordinator','All coordi
  el.innerHTML=`<option value="">${lab}${vals.length?' ('+vals.length+')':''}</option>`+vals.map(v=>`<option ${v===cur?'selected':''}>${esc(v)}</option>`).join('');el.style.display=vals.length?'':'none';}}
 function mDraw(keepView){projLayer.clearLayers();enqLayer.clearLayers();const l=mView(),on=l.filter(x=>x.lat!=null);
  on.forEach(x=>{const c=mColor(x),Ly=LYR[x.layer]||{};
-  x._m=L.marker([x.lat,x.lng],{icon:mIcon(x,MSEL.has(x.ref)),zIndexOffset:Ly.st==='h'?0:500}).bindPopup(()=>`<b>${x.name||''}</b> <span class="sub">(${x.kind} ${x.ref})</span><br><b style="color:${c}">${Ly.g}: ${Ly.t}</b>${x.stage_label?' – '+x.stage_label:''}<br>${x.days!=null?`${Ly.st==='h'?'Done':'Waiting'} <b>${x.days}</b> days (${fmt(String(x.since).slice(0,10))})<br>`:''}${mPeople(x)}${x.capacity_kw?x.capacity_kw+' kW<br>':''}${x.issue?x.issue+'<br>':''}${[x.address,x.area,x.pincode].filter(Boolean).join(', ')}<br>${x.phone?`<a href="tel:${x.phone}">📞 ${x.phone}</a> · `:''}<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${x.lat},${x.lng}">Directions</a>${mExtra(x)}<br><a href="#" onclick="mToggle('${x.ref}');return false">${MSEL.has(x.ref)?'✓ Selected for route (tap to remove)':'+ Select for route'}</a>`).addTo(enqLayer);});
+  x._m=L.marker([x.lat,x.lng],{icon:mIcon(x,MSEL.has(x.ref)),zIndexOffset:Ly.st==='h'?0:500}).bindPopup(()=>`<b>${x.name||''}</b> <span class="sub">(${x.kind} ${x.ref})</span><br><b style="color:${c}">${Ly.g}: ${Ly.t}</b>${x.stage_label?' – '+x.stage_label:''}<br>${x.days!=null?`${Ly.st==='h'?'Done':'Waiting'} <b>${x.days}</b> days (${fmt(String(x.since).slice(0,10))})<br>`:''}${mPeople(x)}${x.capacity_kw?x.capacity_kw+' kW<br>':''}${x.issue?x.issue+'<br>':''}${[x.address,x.area,x.pincode].filter(Boolean).join(', ')}<br>${x.phone?`<a href="tel:${x.phone}">📞 ${x.phone}</a> · `:''}<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${x.lat},${x.lng}">Directions</a>${mExtra(x)}<br><a href="#" onclick="mToggle('${x.ref}');return false">${MSEL.has(x.ref)?'✓ Selected (tap to remove)':'+ Select'}</a>`).addTo(enqLayer);});
  if(on.length&&!keepView)map.fitBounds(L.latLngBounds(on.map(x=>[x.lat,x.lng])).pad(.12));
  $('mHead').innerHTML=MSET.length?`Showing <b>${l.length}</b> · on map ${on.length}${l.length-on.length?` · <span style="color:var(--amber)">${l.length-on.length} without location</span>`:''}`:'Tap one or more buttons above to show them on the map.';
  const nSel=[...MSEL].length;
- $('mActions').innerHTML=MSET.length?`<button class="mini" onclick="mSelAll(true)">Select all</button><button class="mini" onclick="mSelAll(false)">None</button><button class="mini" style="border-color:var(--neon)" onclick="mRoute()">➜ Route ${nSel?'('+nSel+')':'(all on map)'}</button><button class="mini" onclick="mWa()">WhatsApp list</button>`:'';
+ $('mActions').innerHTML=MSET.length?`<button class="mini" onclick="mSelAll(true)">Select all</button><button class="mini" onclick="mSelAll(false)">None</button><button class="mini" onclick="mWa()">WhatsApp list</button>`:'';
  $('mItems').innerHTML=l.length?l.slice(0,500).map(x=>{const Ly=LYR[x.layer]||{};return `<div class="mitem" onclick="mFocus('${x.ref}','${x.layer}')"><input type="checkbox" ${MSEL.has(x.ref)?'checked':''} onclick="event.stopPropagation();mToggle('${x.ref}')"><i class="mk mk-${Ly.sh} st-${Ly.st}" style="--c:${Ly.c};margin-top:3px"></i><div class="nm"><b>${x.name||x.ref}</b>${x.kind==='Enquiry'&&x.layer!=='ENQUIRY'?' <span class="tag">enquiry</span>':''}<div class="sub"><span style="color:${Ly.c}">${Ly.g==='Other stages'?Ly.t:Ly.g+' · '+Ly.t}</span> · ${[x.area,x.pincode].filter(Boolean).join(' ')}${x.engineer?' · '+x.engineer:''}${x.coordinator?' · PC: '+esc(x.coordinator):''}${x.sales_person?' · Sales: '+esc(x.sales_person):''}${x.lat==null?' · <span style="color:var(--amber)">no location</span>':''}</div></div><span class="dy ${Ly.st!=='h'&&x.days>14?'old':Ly.st!=='h'&&x.days>7?'mid':''}">${x.days!=null?x.days+' d':''}</span></div>`;}).join(''):(MSET.length?'<p class="small" style="margin-top:10px">Nothing here 🎉</p>':'');}
 function mToggle(r){MSEL.has(r)?MSEL.delete(r):MSEL.add(r);map.closePopup();mDraw(true);}
 function mSelAll(v){mView().forEach(x=>v?MSEL.add(x.ref):MSEL.delete(x.ref));mDraw(true);}
 function mFocus(r,ly){const x=MITEMS.find(y=>y.ref===r&&y.layer===ly);if(!x)return;if(x.lat==null)return alert('This record has no location yet (pincode not found).');map.setView([x.lat,x.lng],Math.max(map.getZoom(),14));setTimeout(()=>x._m&&x._m.openPopup(),250);}
-function mRoute(){let l=mView().filter(x=>x.lat!=null);const sel=l.filter(x=>MSEL.has(x.ref));if(sel.length)l=sel;const seen=new Set();l=l.filter(x=>!seen.has(x.ref)&&seen.add(x.ref));if(!l.length)return alert('No sites with a location to route.');
- if(l.length>25&&!confirm(`${l.length} sites – that is a lot for one day. Use the first 25?`))return;l=l.slice(0,25);
- RP.stops=l.map(x=>({name:x.name||x.ref,phone:x.phone||'',address:[x.address,x.area,x.pincode].filter(Boolean).join(', '),ref:x.ref,kind:(LYR[x.layer]||{}).g+' · '+(LYR[x.layer]||{}).t,lat:+x.lat,lng:+x.lng}));RP.id=null;
- const g=(LYR[l[0].layer]||{}).g;$('rpPurpose').value=g==='Site survey'?'Site survey':g==='Dispatch'?'Material delivery':g==='Installation'?'Installation':l[0].layer==='SERVICE'?'Service / maintenance':'Other';
- show(document.querySelector('header button[data-p=routePage]'));setTimeout(rpOptimize,400);}
 function mWa(){const l=mView();const sel=l.filter(x=>MSEL.has(x.ref)),use=sel.length?sel:l;
  let m=`*Field list – ${use.length}* (${new Date().toLocaleDateString('en-IN',{day:'2-digit',month:'short'})})`,last='';
  use.slice(0,80).forEach((x,i)=>{const Ly=LYR[x.layer]||{},h=Ly.g==='Other stages'?Ly.t:Ly.g+' – '+Ly.t;if(h!==last){m+=`\n\n*${h}*`;last=h;}m+=`\n${i+1}. ${x.name||x.ref} – ${[x.area,x.pincode].filter(Boolean).join(' ')}${x.phone?' – '+x.phone:''}${x.engineer?' – '+x.engineer:''}${x.days!=null?' – '+x.days+' d':''}`;});
  if(use.length>80)m+=`\n… and ${use.length-80} more`;window.open('https://wa.me/?text='+encodeURIComponent(m),'_blank','noopener');}
+
+// ---------- One table: per inverter company – how many, mapped to ERP, data coming ----------
+const BNAME={GROWATT:'Growatt',PVBLINK:'PVblink',SOLARMAN:'Deye (Solarman)',SUNGROW:'Sungrow'};
+function rBrandTable(){const fresh=x=>x.last_fetch&&Date.now()-new Date(x.last_fetch)<60*60e3&&!(x.last_error&&!/^ALARM/.test(x.last_error));
+ const brands=[...new Set([...RBRANDS.map(b=>b.brand),...RDATA.map(x=>x.brand)])];const conf=Object.fromEntries(RBRANDS.map(b=>[b.brand,b.configured]));
+ const rows=brands.map(b=>{const l=RDATA.filter(x=>x.brand===b),last=l.map(x=>x.last_fetch).filter(Boolean).sort().pop();
+  return{b,n:l.length,mapped:l.filter(x=>x.project_ext_id).length,coming:l.filter(fresh).length,online:l.filter(x=>x.online===1).length,err:l.filter(x=>x.last_error&&!/^ALARM/.test(x.last_error)).length,last,conf:conf[b]};});
+ const T=k=>rows.reduce((a,r)=>a+r[k],0),pc=(a,n)=>n?` <span class="sub">(${Math.round(a/n*100)}%)</span>`:'';
+ $('rBrands').innerHTML=`<table class="bt"><tr><th>Company</th><th>API</th><th class="n">Total inverters</th><th class="n">Mapped to ERP project</th><th class="n">Not mapped</th><th class="n">Data coming (last 1 h)</th><th class="n">No data</th><th class="n">Online now</th><th>Last data</th></tr>`+
+  rows.map(r=>`<tr class="${RB===r.b?'on':''}" onclick="RB=RB==='${r.b}'?'':'${r.b}';rDraw()" style="cursor:pointer"><td><b>${BNAME[r.b]||r.b}</b>${RB===r.b?' <span class="tag">filter on</span>':''}</td>
+   <td>${r.conf?'<span class="pill p-ok">connected</span>':'<span class="pill p-wait">key not set</span>'}</td><td class="n"><b>${r.n}</b></td>
+   <td class="n" style="color:var(--ok)">${r.mapped}${pc(r.mapped,r.n)}</td><td class="n" style="color:${r.n-r.mapped?'var(--amber)':''}">${r.n-r.mapped}</td>
+   <td class="n" style="color:var(--ok)">${r.coming}${pc(r.coming,r.n)}</td><td class="n" style="color:${r.n-r.coming?'var(--red)':''}">${r.n-r.coming}</td>
+   <td class="n">${r.online}</td><td class="sub">${r.last?ago(r.last):'never'}</td></tr>`).join('')+
+  `<tr style="font-weight:600"><td>All companies</td><td></td><td class="n">${T('n')}</td><td class="n">${T('mapped')}${pc(T('mapped'),T('n'))}</td><td class="n">${T('n')-T('mapped')}</td><td class="n">${T('coming')}${pc(T('coming'),T('n'))}</td><td class="n">${T('n')-T('coming')}</td><td class="n">${T('online')}</td><td></td></tr></table>
+  <p class="small" style="margin:6px 0 0">Click a company to show only its inverters below. "Data coming" = data received in the last hour without an API error. Night time: inverters sleep, so "Online now" drops – that is normal.</p>`;}
