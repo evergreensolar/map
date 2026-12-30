@@ -46,6 +46,12 @@ const connectors={
     const sns=[];try{const d=await this.get(`/device/list?plant_id=${pid}&page=1&perpage=100`);rec.raw_detail={devices:this.list(d,'devices','device_list','list')};this.list(d,'devices','device_list','list').forEach(x=>{const sn=x.device_sn??x.deviceSn??x.sn;if(sn)sns.push({sn,logger:x.datalogger_sn??x.dataloggerSn??null});});}catch(e){}
     rec.serial=sns[0]?.sn||('GW-'+pid);rec.logger_serial=sns[0]?.logger||null;rec.inverters=sns.map(x=>x.sn).join(',').slice(0,300)||null;out.push(rec);await sleep(600);}
    return{list:out,complete};},
+  async dayHistory(dev,day){const devs=dev.plant_id?this.list(await this.get(`/device/list?plant_id=${dev.plant_id}&page=1&perpage=100`),'devices','device_list','list'):[{device_sn:dev.serial}];
+   const x=devs.find(v=>(v.device_sn??v.deviceSn??v.sn)===dev.serial)||devs[0];if(!x)return[];const sn=x.device_sn??x.deviceSn??x.sn,t=+x.type;
+   const eps=t===7?[`/device/tlx/tlx_data?tlx_sn=`]:t===4?[`/device/max/max_data?max_sn=`]:t===1?[`/device/inverter/data?device_sn=`]:[`/device/tlx/tlx_data?tlx_sn=`,`/device/inverter/data?device_sn=`];
+   for(const ep of eps){const out=[];try{for(let page=1;page<=6;page++){const d=await this.get(`${ep}${encodeURIComponent(sn)}&start_date=${day}&end_date=${day}&page=${page}&perpage=100`);
+     const l=this.list(d,'datas','data','list','tlx_data','inverter_data','max_data');if(!l.length)break;out.push(...l);if(l.length<100)break;}}catch(e){if(e.rate)throw e;}
+    if(out.length)return out;}return[];},
   isLost(x){const v=x.lost;return v===true||v===1||v==='1'||String(v).toLowerCase()==='true';},
   // device-level live data by Growatt device type (1=inverter, 4=MAX, 7=MIN/MIC/TL-X); returns AC power in W or null
   async devPower(x){const sn=x.device_sn??x.deviceSn??x.sn;if(!sn)return null;const t=+x.type;
@@ -64,9 +70,9 @@ const connectors={
     this.dlCache=this.dlCache||{};let dc=this.dlCache[dev.plant_id];
     if(!dc||Date.now()-dc.t>30*60e3){try{dc={t:Date.now(),l:this.list(await this.get(`/device/list?plant_id=${dev.plant_id}&page=1&perpage=100`),'devices','device_list','list')};this.dlCache[dev.plant_id]=dc;}catch(e){if(e.rate)throw e;dc=dc||{l:[]};}}
     const devs=dc.l,lostKnown=devs.filter(x=>x.lost!=null&&x.lost!==''),allLost=lostKnown.length&&lostKnown.length===devs.length&&devs.every(x=>this.isLost(x));
-    const h=((Date.now()/36e5)+5.5)%24,day=h>=9.5&&h<16.5,prev=dev.today_kwh!=null?+dev.today_kwh:null;
+    const h=((Date.now()/36e5)+5.5)%24,day=h>=9.5&&h<16.5,sunUp=h>=6&&h<18.5,prev=dev.today_kwh!=null?+dev.today_kwh:null;
     let src='plant';
-    let devLive=null;if(!allLost&&!p&&day&&devs.length){const x=devs.find(x=>!this.isLost(x));if(x){try{const r=await this.devPower(x);if(r){devLive=r.raw;if(r.w>0){p=toKw(r.w);src='device';}}}catch(e){if(e.rate)throw e;}}}
+    let devLive=null;if(!allLost&&sunUp&&devs.length){const x=devs.find(x=>!this.isLost(x));if(x){try{const r=await this.devPower(x);if(r){devLive=r.raw;if(!p&&r.w>0){p=toKw(r.w);src='device';}}}catch(e){if(e.rate)throw e;}}} // inverter live data = MPPT V/A, temperature, grid V/Hz
     // Decision (shown in Test): lost=true -> offline; daytime with no power and nothing generated today -> offline; power or rising kWh -> online
     let online,why;
     if(allLost){online=false;why='Growatt says lost (offline)';}

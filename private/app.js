@@ -75,11 +75,11 @@ function rDraw(){const low=+(window.LOWGEN||2.5),late=new Date().getHours()>=17,
  rBrandTable();rCompanyMode();let l=RDATA.filter(x=>!RB||x.brand===RB).filter(tests[RF]||tests['']).filter(x=>!qq||`${x.customer||''} ${x.serial} ${x.logger_serial||''} ${x.area||''} ${x.phone||''} ${x.project_ext_id||''} ${x.pincode||''}`.toLowerCase().includes(qq));
  const rank=x=>({err:0,bad:0,wait:2,ok:3})[rState(x)[0]]-(x.alerts?1:0)-((x.flags||[]).length?0.5:0)+(x.no_alerts?4:0),srt=$('rSort').value;
  if($('rHideNo').checked)l=l.filter(x=>x.last_fetch&&rState(x)[0]!=='err');
- RVIEW=l;l.sort(srt==='name'?(a,b)=>(a.customer||'').localeCompare(b.customer||''):srt==='kw'?(a,b)=>(+b.kw||0)-(+a.kw||0):srt==='genhi'?(a,b)=>(yieldOf(b)??-1)-(yieldOf(a)??-1):srt==='gen'?(a,b)=>(yieldOf(a)??99)-(yieldOf(b)??99):(a,b)=>rank(a)-rank(b)||(yieldOf(a)??99)-(yieldOf(b)??99));
+ RVIEW=l;l.sort(srt==='name'?(a,b)=>(a.customer||'').localeCompare(b.customer||''):srt==='kw'?(a,b)=>(+b.kw||0)-(+a.kw||0):srt==='col'?rColCmp(rank):srt==='genhi'?(a,b)=>(yieldOf(b)??-1)-(yieldOf(a)??-1):srt==='gen'?(a,b)=>(yieldOf(a)??99)-(yieldOf(b)??99):(a,b)=>rank(a)-rank(b)||(yieldOf(a)??99)-(yieldOf(b)??99));
  const canEdit=['admin','manager'].includes(ME.role);
- $('rTbl').innerHTML=l.length?'<table class="rt"><tr><th>Customer</th><th>Project</th><th>Inverter</th><th class="n">Size</th><th class="n">Now</th><th class="n">Today</th><th>Yield today</th><th>Status</th><th>Updated</th><th></th></tr>'+
+ $('rTbl').innerHTML=l.length?'<table class="rt"><tr>'+[['customer','Customer'],['project','Project'],['inv','Inverter'],['kw','Size','n'],['now','Now','n'],['today','Today','n'],['yield','Yield today'],['status','Status'],['upd','Updated']].map(([k,t,c])=>`<th class="${c||''} sortable" title="Click to sort" onclick="rColSort('${k}')">${t}${RCOL.k===k&&$('rSort').value==='col'?(RCOL.dir>0?' ▲':' ▼'):''}</th>`).join('')+'<th></th></tr>'+
  l.map(x=>{const [st,label]=rState(x),y=yieldOf(x),lowY=late&&y!=null&&y<low;
-  return `<tr class="${st==='bad'||st==='err'?'rbad':''}"><td>${/^gen/.test($('rSort').value)?`<span class="tag" style="margin-right:4px">#${l.indexOf(x)+1}</span>`:''}<a href="#" class="lnk" onclick="dev(${x.id});return false"><b>${x.customer||'—'}</b></a><div class="sub">${[x.phone,x.area,x.pincode].filter(Boolean).join(' · ')}</div></td>
+  return `<tr class="${st==='bad'||st==='err'?'rbad':''}"><td>${/^(gen|col)/.test($('rSort').value)?`<span class="tag" style="margin-right:4px">#${l.indexOf(x)+1}</span>`:''}<a href="#" class="lnk" onclick="dev(${x.id});return false"><b>${x.customer||'—'}</b></a><div class="sub">${[x.phone,x.area,x.pincode].filter(Boolean).join(' · ')}</div></td>
   <td>${x.project_ext_id?x.project_ext_id+(String(x.project_ext_id).startsWith('TMP-')?' <span class="tag">temporary</span>':''):'<span class="tag warn">Not linked</span>'}</td>
   <td>${x.brand==='SOLARMAN'?'DEYE':x.brand}<div class="sub mono">${x.serial}${x.logger_serial?' · '+x.logger_serial:''}</div></td>
   <td class="n">${f2(x.kw,2)} kW</td><td class="n">${f2(x.last_power_kw,2)} kW</td><td class="n">${f2(x.today_kwh)} kWh</td>
@@ -350,10 +350,12 @@ const SCOL=['#38f0c8','#ffc34d','#3ec7ff','#ff5d6c','#b388ff','#69f0ae','#ff80ab
 let DC={id:0,tab:'day',date:'',sel:null,data:null};
 async function devCharts(d){DC={id:d.id,tab:'day',date:new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),month:new Date(Date.now()+5.5*36e5).toISOString().slice(0,7),sel:DC.sel||['power_kw'],data:null,dev:d};dcDraw();}
 async function dcDraw(){const el=$('dCharts');if(!el)return;const tabs=[['day','Day'],['month','Month'],['year','Year'],['total','Total']];
- const head=`<div class="dctabs">${tabs.map(([k,t])=>`<button class="mini ${DC.tab===k?'on':''}" onclick="DC.tab='${k}';dcDraw()">${t}</button>`).join('')}
-  ${DC.tab==='day'?`<span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="mini" title="Previous day" onclick="dcDay(-1)">◀</button><input type="date" value="${DC.date}" min="${dcMin()}" max="${dcToday()}" onchange="DC.date=this.value;DC.data=null;dcDraw()" style="width:auto;margin:0;padding:4px 8px"><button class="mini" title="Next day" onclick="dcDay(1)" ${DC.date>=dcToday()?'disabled':''}>▶</button><button class="mini" onclick="DC.date=dcToday();DC.data=null;dcDraw()">Today</button></span>`:DC.tab==='month'?`<input type="month" value="${DC.month}" onchange="DC.month=this.value;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:''}</div>`;
- if(DC.tab==='day'){if(!DC.data||DC.data.day!==DC.date){el.innerHTML=head+'<p class="small">Loading…</p>';DC.data=await api(`/api/rms/devices/${DC.id}/series?date=${DC.date}`);}
-  const D=DC.data,keys=D.keys.filter(k=>!k.constant||k.k==='power_kw'||k.k==='today_kwh');if(!D.points.length){el.innerHTML=head+'<p class="small">No 5-minute readings for this day (history is kept 90 days and started when this version was installed).</p>';return;}
+ let head=`<div class="dctabs">${tabs.map(([k,t])=>`<button class="mini ${DC.tab===k?'on':''}" onclick="DC.tab='${k}';dcDraw()">${t}</button>`).join('')}
+  ${DC.tab==='day'?`<span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="mini" title="Previous day" onclick="dcDay(-1)">◀</button><input type="date" value="${DC.date}" min="${dcMin()}" max="${dcToday()}" onchange="DC.date=this.value;DC.data=null;dcDraw()" style="width:auto;margin:0;padding:4px 8px"><button class="mini" title="Next day" onclick="dcDay(1)" ${DC.date>=dcToday()?'disabled':''}>▶</button><button class="mini" onclick="DC.date=dcToday();DC.data=null;dcDraw()">Today</button>${F3DEV&&F3DEV.brand==='GROWATT'?`<button class="mini" title="Fetch this day's 5-minute inverter history (volts, amps, MPPT, temperature) directly from Growatt" onclick="DC.vendor=1;DC.data=null;dcDraw()">⬇ Full day from Growatt</button>`:''}</span>`:DC.tab==='month'?`<input type="month" value="${DC.month}" onchange="DC.month=this.value;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:''}</div>`;
+ if(DC.tab==='day'){if(!DC.data||DC.data.day!==DC.date){el.innerHTML=head+'<p class="small">Loading…</p>';DC.data=await api(`/api/rms/devices/${DC.id}/series?date=${DC.date}${DC.vendor?'&vendor=1':''}`);DC.vendor=0;}
+  if(DC.data.vendor)el.dataset.v=1;
+  const D=DC.data,keys=D.keys;const vmsg=D.vendor?(D.vendor.error?`<p class="small" style="color:var(--red)">Growatt history: ${esc(D.vendor.error)}</p>`:`<p class="small">Showing ${D.vendor.records} records fetched from Growatt for this day.</p>`):'';head+=vmsg;
+  if(!D.points.length){el.innerHTML=head+'<p class="small">No 5-minute readings for this day (history is kept 90 days and started when this version was installed).</p>';return;}
   const elec=keys.some(k=>sGroup(k.k)!=='Power & energy'&&sGroup(k.k)!=='Other');
   DC.sel=DC.sel.filter(k=>keys.some(x=>x.k===k));if(!DC.sel.length)DC.sel=[keys.find(x=>x.k==='power_kw')?.k||keys[0]?.k].filter(Boolean);
   const groups={};keys.forEach(k=>(groups[sGroup(k.k)]=groups[sGroup(k.k)]||[]).push(k));
@@ -391,7 +393,7 @@ function dcHover(D){const box=$('dcPlot'),svg=box&&box.querySelector('svg');if(!
 // ---------- Energy flow: realistic 3D scene (three.js) with a 2D fallback ----------
 const F3MODE=()=>{try{return localStorage.getItem('ef_flow')||'3d';}catch(e){return '3d';}};
 function devFlow(d){const m=F3MODE();return `<div class="flowwrap"><div class="flow3d" id="flow3d" style="display:${m==='3d'?'':'none'}"><div class="flowbar"><button class="mini" title="Show the scene at noon / at the real time" onclick="flowTime()">${F3T()==='day'?'🕒 Real time':'☀ Daylight view'}</button><button class="mini on">3D</button><button class="mini" onclick="flowMode('2d')">2D</button></div><div class="vig"></div><div id="f3labels"></div>
- <div class="f3note">${+d.last_power_kw>0?'Live: '+f2(d.last_power_kw,2)+' kW from the roof.':'No solar power right now.'} No CT / meter on this system, so home load and grid flow are not known (?). Drag to rotate, scroll to zoom.</div></div>
+ <div class="f3note"><span style="color:#7ffcf0">●</span> ${+d.last_power_kw>0?'Solar '+f2(d.last_power_kw,2)+' kW (measured by inverter)':'No solar power now – house runs from grid'} &nbsp; <span style="color:#ffc34d">●</span> Not measured – no CT / meter (home load, grid)<br>${+d.last_power_kw>0?'সোলার থেকে যা তৈরি হচ্ছে, আগে বাড়িতে লাগছে, বাকিটা গ্রিডে যাচ্ছে।':'এখন সোলার বন্ধ – বাড়ির লাইট-ফ্যান গ্রিড থেকে চলছে।'} বাড়িতে কত kW চলছে আর গ্রিডে কত যাচ্ছে / আসছে, CT মিটার না থাকায় জানা যাচ্ছে না (?)। · Drag to rotate, scroll to zoom.</div></div>
  <div id="flow2d" style="display:${m==='3d'?'none':''};position:relative"><div class="flowbar"><button class="mini" onclick="flowMode('3d')">3D</button><button class="mini on">2D</button></div>${devFlow2D(d)}</div></div>`;}
 let F3=null,F3DEV=null;
 const F3T=()=>{try{return localStorage.getItem('ef_flowt')||'now';}catch(e){return 'now';}};
@@ -452,21 +454,34 @@ async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)retur
  const dc=tube([[2.75,4.55,1.1],[3.0,4.1,1.6],[3.15,3.55,1.5],[3.2,2.6,1.2],[3.25,2.27,1.2],[3.25,1.53,1.2],[3.2,1.3,0.6],[3.22,1.6,-0.35]],0x1a1a1a,0.04);
  // grid line (unknown flow without CT) and to-home line
  const gridC=tube([[3.22,1.75,-0.85],[3.5,3.6,-1.2],[6.2,5.4,-2.4],[9,6.55,-3]],0xffb347,0.03,0.25);
+ const homeC=tube([[3.22,1.4,-0.6],[3.1,0.9,-0.2],[2.6,0.75,1.6],[1.2,0.75,2.45],[0.7,1.2,2.5]],0xffb347,0.025,0.25);
+ // verandah over the door: ceiling fan + bulb, always running (the house uses power – how much is unknown)
+ box(2.6,0.1,1.4,M(0xd9d2c2),0,3.0,3.1);[-1.2,1.2].forEach(x=>box(0.1,2.8,0.1,M(0xeeeeee),x,1.55,3.75));
+ const fan=new T.Group();fan.position.set(-0.45,2.75,3.1);scene.add(fan);const rod=new T.Mesh(new T.CylinderGeometry(0.02,0.02,0.2,6),M(0x333333));rod.position.y=0.12;fan.add(rod);
+ const hub=new T.Mesh(new T.CylinderGeometry(0.09,0.09,0.06,16),M(0x5b4636,{roughness:0.4}));fan.add(hub);for(let k=0;k<3;k++){const bl=new T.Mesh(new T.BoxGeometry(0.62,0.015,0.12),M(0x6d5240,{roughness:0.5}));bl.position.set(Math.cos(k*2.094)*0.34,0,Math.sin(k*2.094)*0.34);bl.rotation.y=-k*2.094;fan.add(bl);}
+ const bulb=new T.Mesh(new T.SphereGeometry(0.08,12,12),new T.MeshStandardMaterial({color:0xfff2c0,emissive:0xffd27a,emissiveIntensity:night?2.5:1.2}));bulb.position.set(0.5,2.82,3.1);scene.add(bulb);
+ const bl2=new T.PointLight(0xffd27a,night?2.5:1.2,5,1.8);bl2.position.copy(bulb.position);scene.add(bl2);
  // energy particles along the DC cable: count and speed follow the power (particle system)
  const nP=on?Math.round(Math.min(70,8+power*12)):0,pm=new T.MeshBasicMaterial({color:0x7ffcf0}),pg=new T.SphereGeometry(0.055,8,8),parts=new T.InstancedMesh(pg,pm,Math.max(1,nP));parts.count=nP;scene.add(parts);
+ // amber particles = flows we cannot measure (no CT): DB -> home always; DB -> grid while solar runs, grid -> DB when it does not
+ const mkFlow=(curve,n,sp,rev)=>{const im=new T.InstancedMesh(new T.SphereGeometry(0.045,8,8),new T.MeshBasicMaterial({color:0xffc34d}),n);scene.add(im);return{curve,n,sp,rev,im,off:[...Array(n)].map((_,i)=>i/n)};};
+ const flows=[mkFlow(homeC,14,0.12,false),mkFlow(gridC,on?22:16,on?0.09:0.07,!on)];
  const off=[...Array(nP)].map((_,i)=>i/nP),speed=0.05+Math.min(power,8)*0.03,dummy=new T.Object3D();
  // glow on the panels while generating
  if(on){const glow=new T.PointLight(0x38f0c8,Math.min(6,power),6);glow.position.set(0,5.4,2.4);scene.add(glow);}
  // post-processing: bloom (glow), tone-mapped output
  const comp=new EC(renderer);comp.addPass(new RP(scene,cam));const bloom=new UBP(new T.Vector2(W,H),night?0.9:0.35,0.55,night?0.6:0.85);comp.addPass(bloom);comp.addPass(new OP());
  // HTML labels that follow the 3D points
- const L=$('f3labels');const lab=[[new T.Vector3(0,6.4,1.2),`<b>${f2(power,2)} kW</b><small>solar power now · today ${f2(d.today_kwh)} kWh</small>`,''],
-  [new T.Vector3(3.3,2.6,1.2),`Inverter<small>${rState(d)[1]}</small>`,''],[new T.Vector3(-1.9,1.2,2.6),`<b>? kW</b><small>home load (no CT)</small>`,'q'],[new T.Vector3(9,7.4,-3),`<b>?</b><small>to / from grid</small>`,'q']];
+ const L=$('f3labels');const lab=[[new T.Vector3(0,6.4,1.2),`<b>${f2(power,2)} kW</b><small>Solar now · today ${f2(d.today_kwh)} kWh</small><small>সোলার এখন ${f2(power,2)} kW · আজ ${f2(d.today_kwh)} kWh</small>`,''],
+  [new T.Vector3(3.3,2.6,1.2),`Inverter<small>${rState(d)[1]}</small>`,''],
+  [new T.Vector3(-1.9,1.2,3.4),`<b>? kW</b><small>Home load – lights, fan running</small><small>বাড়িতে কত চলছে জানা নেই (CT নেই)</small>`,'q'],
+  [new T.Vector3(8.2,7.6,-3),on?`<b>? kW →</b><small>Extra solar going to grid</small><small>গ্রিডে যাচ্ছে – কত, জানা নেই</small>`:`<b>← ? kW</b><small>House running from grid</small><small>গ্রিড থেকে আসছে – কত, জানা নেই</small>`,'q']];
  L.innerHTML=lab.map((x,i)=>`<div class="f3l ${x[2]}" id="f3l${i}">${x[1]}</div>`).join('');
  const v=new T.Vector3();let last=performance.now();
  const loop=now=>{if(!F3||F3.stop)return;const dt=Math.max(0,Math.min(0.05,(now-last)/1000));last=now;ctl.update();
-  for(let i=0;i<nP;i++){off[i]=((off[i]+dt*speed)%1+1)%1;dummy.position.copy(dc.getPointAt(off[i]));const s=0.7+0.5*Math.sin((off[i]*30)+now/200);dummy.scale.setScalar(s);dummy.updateMatrix();parts.setMatrixAt(i,dummy.matrix);}parts.instanceMatrix.needsUpdate=true;
-  comp.render();const w=host.clientWidth,h=host.clientHeight;lab.forEach((x,i)=>{v.copy(x[0]).project(cam);const el=document.getElementById('f3l'+i);if(!el)return;el.style.display=v.z<1?'':'none';el.style.left=((v.x+1)/2*w)+'px';el.style.top=((1-v.y)/2*h)+'px';});
+  for(let i=0;i<nP;i++){off[i]=((off[i]+dt*speed)%1+1)%1;dummy.position.copy(dc.getPointAt(off[i]));const s=0.7+0.5*Math.sin((off[i]*30)+now/200);dummy.scale.setScalar(s);dummy.updateMatrix();parts.setMatrixAt(i,dummy.matrix);}parts.instanceMatrix.needsUpdate=true;fan.rotation.y+=dt*9;
+  flows.forEach(f=>{for(let i=0;i<f.n;i++){f.off[i]=((f.off[i]+dt*f.sp)%1+1)%1;dummy.position.copy(f.curve.getPointAt(f.rev?1-f.off[i]:f.off[i]));dummy.scale.setScalar(1);dummy.updateMatrix();f.im.setMatrixAt(i,dummy.matrix);}f.im.instanceMatrix.needsUpdate=true;});
+  comp.render();const w=host.clientWidth,h=host.clientHeight;lab.forEach((x,i)=>{v.copy(x[0]).project(cam);const el=document.getElementById('f3l'+i);if(!el)return;el.style.display=v.z<1?'':'none';const hw=el.offsetWidth/2;el.style.left=Math.max(hw+6,Math.min(w-hw-6,(v.x+1)/2*w))+'px';el.style.top=Math.max(el.offsetHeight+50,Math.min(h-70,(1-v.y)/2*h))+'px';});
   F3.raf=requestAnimationFrame(loop);};
  const ro=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);comp.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();});ro.observe(host);
  F3={renderer,ro,stop:false,raf:0};F3.raf=requestAnimationFrame(loop);}
@@ -480,3 +495,9 @@ function devLatest(d){let o={};try{o=JSON.parse(d.raw_live||'{}');}catch(e){}con
  if(!ks.length)return '<p class="small">No live electrical values received yet – they arrive while the inverter is running.</p>';
  const g={};ks.forEach(k=>(g[sGroup(k)]=g[sGroup(k)]||[]).push(k));const at=o.createdOn||o.last_update_time||(d.last_fetch?new Date(d.last_fetch).toLocaleString('en-IN'):'');
  return `<div class="sub" style="margin-bottom:6px">Last full reading: <b>${esc(at)}</b></div><div class="dcsel">${['MPPT / PV','Strings','Grid','Temperature','Power & energy','Other'].filter(x=>g[x]).map(x=>`<div><div class="ar">${x}</div><table class="pp">${g[x].map(k=>`<tr><td>${SLAB[k]||k}</td><td><b>${esc(L[k])}</b></td></tr>`).join('')}</table></div>`).join('')}</div>`;}
+
+// Click a column heading to sort by it; click again to reverse (numbers start biggest-first)
+let RCOL={k:'',dir:-1};
+function rColSort(k){RCOL=RCOL.k===k?{k,dir:-RCOL.dir}:{k,dir:['customer','project','inv','status'].includes(k)?1:-1};const s=$('rSort');if(![...s.options].some(o=>o.value==='col'))s.add(new Option('By column','col'));s.value='col';rDraw();}
+function rColCmp(rank){const v={customer:x=>(x.customer||'').toLowerCase(),project:x=>x.project_ext_id||'',inv:x=>(x.brand||'')+(x.serial||''),kw:x=>+x.kw||0,now:x=>+x.last_power_kw||0,today:x=>+x.today_kwh||0,yield:x=>yieldOf(x)??-1,status:x=>rank(x),upd:x=>x.last_fetch?Date.parse(x.last_fetch):0}[RCOL.k]||(x=>0);
+ return (a,b)=>{const A=v(a),B=v(b);return (A<B?-1:A>B?1:0)*RCOL.dir;};}

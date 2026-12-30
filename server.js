@@ -289,15 +289,21 @@ app.post('/api/rms/test/:brand',auth(['admin']),W(async(req,res)=>{const c=RMS.c
  try{if(!RMS.configured(req.params.brand))throw new Error('credentials not set');let msg='Connected';if(c.testInfo)msg=await c.testInfo();else if(c.token)await c.token();res.json({ok:true,message:msg});}catch(e){res.json({ok:false,message:e.message});}}));
 app.get('/api/rms/brands',auth(),(req,res)=>res.json(RMS.BRANDS.map(b=>({brand:b,configured:RMS.configured(b),can_import:!!RMS.connectors[b].discover}))));
 // One day of 5-minute readings with every numeric field (for the multi-line chart with tick boxes)
-app.get('/api/rms/devices/:id/series',auth(),W(async(req,res)=>{const d=await one('SELECT id,serial FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).json({error:'not found'});
+app.get('/api/rms/devices/:id/series',auth(),W(async(req,res)=>{const d=await one('SELECT id,serial,brand,plant_id,capacity_kw FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).json({error:'not found'});
  const day=/^\d{4}-\d{2}-\d{2}$/.test(req.query.date||'')?req.query.date:istDay();const a=new Date(Date.parse(day+'T00:00:00+05:30')).toISOString(),b=new Date(Date.parse(day+'T00:00:00+05:30')+864e5).toISOString();
  const rows=await q('SELECT at,power_kw,today_kwh,raw_z,dict_id,raw FROM rms_samples WHERE serial=? AND at>=? AND at<? ORDER BY at',[d.serial,a,b]);
  const flat=(o,p='',out={})=>{for(const [k,v] of Object.entries(o||{})){if(['devices','plant_list_entry','decision','power_from','activePower','powerGenerationForTheDay','dailyProduction','production','today_energy','current_power'].includes(k))continue;/* already in power_kw / today_kwh */const n=p&&!['plant_data','inverter_live'].includes(p)?p+'.'+k:k;
   if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,k,out);else{const x=parseFloat(String(v).replace('%',''));if(isFinite(x)&&!/date|time|on$|serial|number|version|sn$|id$/i.test(k))out[n]=x;}}return out;};
- const pts=[];for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
+ const pts=[];let vendor=null;
+ // Growatt keeps the inverter's own 5-min history (volts, amps, MPPT, temperature) – fetch the whole day from Growatt when asked
+ if(req.query.vendor==='1'&&d.brand==='GROWATT'&&RMS.connectors.GROWATT.dayHistory){try{const l=await RMS.connectors.GROWATT.dayHistory(d,day);
+   for(const x of l){const ts=String(x.time||x.calendar?.time||x.lastUpdateTimeText||Object.values(x).find(v=>typeof v==='string'&&/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(v))||'');const m=ts.match(/(\d{2}):(\d{2})/);if(!m)continue;
+    const w=parseFloat(x.pac??x.ppv),cap=+d.capacity_kw||0,kw=isFinite(w)?((cap?w>cap*1.5:w>100)?w/1000:w):null;pts.push({t:m[1]+':'+m[2],power_kw:kw,today_kwh:parseFloat(x.eacToday??x.energyToday??x.eToday)||null,...flat(x)});}
+   pts.sort((a,b)=>a.t<b.t?-1:1);vendor={brand:'GROWATT',records:l.length};}catch(e){vendor={brand:'GROWATT',error:e.message};}}
+ if(!vendor||!pts.length)for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
   pts.push({t:new Date(Date.parse(r.at)+5.5*36e5).toISOString().slice(11,16),power_kw:r.power_kw,today_kwh:r.today_kwh,...flat(raw)});}
  const keys={};pts.forEach(p=>Object.entries(p).forEach(([k,v])=>{if(k==='t'||typeof v!=='number')return;const s=keys[k]||(keys[k]={min:v,max:v});s.min=Math.min(s.min,v);s.max=Math.max(s.max,v);}));
- res.json({day,points:pts,keys:Object.entries(keys).map(([k,s])=>({k,min:s.min,max:s.max,constant:s.min===s.max}))});}));
+ res.json({day,vendor,points:pts,keys:Object.entries(keys).map(([k,s])=>({k,min:s.min,max:s.max,constant:s.min===s.max}))});}));
 // Daily bars of one month for one inverter
 app.get('/api/rms/devices/:id/month',auth(),W(async(req,res)=>{const d=await one('SELECT serial FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).json({error:'not found'});
  const m=/^\d{4}-\d{2}$/.test(req.query.m||'')?req.query.m:istDay().slice(0,7);res.json({month:m,days:await q('SELECT day,kwh FROM rms_daily WHERE serial=? AND day LIKE ? ORDER BY day',[d.serial,m+'%'])});}));

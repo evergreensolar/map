@@ -135,3 +135,10 @@ Route planner, Today board, Weekly planner and Area summary tabs were removed (c
 - **Generation chart**: hover shows time, power at that moment, kWh generated until then, plus every ticked value; ◀ ▶ / Today buttons step through any of the last 90 days.
 - Company page: **Hide no data** (on by default) and **Highest generation first** with rank #1, #2 …
 - PVblink offline replies no longer overwrite the last full reading.
+
+## Energy-flow labels, Growatt inverter data, column sorting
+- 3D scene: verandah fan + bulb (house is using power), amber particles DB → house always, DB → grid while solar runs, grid → house when it does not. Labels in English + Bengali say the kW of home load and grid are not known (no CT).
+- Growatt: the inverter's own live data (MPPT volts/amps, temperature, grid V/Hz) is now read on every poll from 06:00 to 18:30, not only when the plant showed 0 kW. One extra Growatt call per inverter per round.
+- Growatt day chart: **⬇ Full day from Growatt** button fetches that day's 5-minute inverter history straight from Growatt (`/device/tlx/tlx_data`, `/device/inverter/data` or `/device/max/max_data`), so past days show volts / amps / temperature too.
+- Chart tick boxes now list every field, also ones that did not change that day.
+- Company list: click any column heading (Today, Now, Size, Yield, Status …) to sort; click again to reverse. Rank #1, #2 … shown.
