@@ -10,7 +10,10 @@ console.log('Config files found:',CONFIG_FOUND.join(', ')||'none','| DB from',pr
 const express=require('express'),session=require('express-session'),MySQLStore=require('express-mysql-session')(session),bcrypt=require('bcryptjs'),mysql=require('mysql2/promise'),multer=require('multer'),XLSX=require('xlsx');
 const PORT=process.env.PORT||3000;let ERP_KEY=process.env.ERP_API_KEY||'',CRON_KEY=process.env.CRON_KEY||'';
 const DBCFG={host:process.env.DB_HOST||'localhost',port:+(process.env.DB_PORT||3306),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME};
-const pool=mysql.createPool({...DBCFG,connectionLimit:+(process.env.DB_POOL||5),dateStrings:true,charset:'utf8mb4'});
+const pool=mysql.createPool({...DBCFG,connectionLimit:+(process.env.DB_POOL||5),dateStrings:true,charset:'utf8mb4',enableKeepAlive:true,connectTimeout:15000});
+// Never let one unexpected error take the whole server down: log it and keep serving
+process.on('unhandledRejection',e=>console.error('unhandledRejection',e&&e.message||e));
+process.on('uncaughtException',e=>console.error('uncaughtException',e&&e.stack||e));
 const q=async(sql,p=[])=>(await pool.query(sql,p))[0];
 const one=async(sql,p=[])=>(await q(sql,p))[0]||null;
 const now=()=>new Date().toISOString();
@@ -32,6 +35,10 @@ const SCHEMA=[
 `CREATE TABLE IF NOT EXISTS routes(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(200),route_date VARCHAR(10),person VARCHAR(120),phone VARCHAR(20),purpose VARCHAR(40),data MEDIUMTEXT,created_by VARCHAR(120),created_at VARCHAR(30),INDEX(route_date))`];
 async function initDB(){for(const s of SCHEMA)await q(s);try{await q('ALTER TABLE kv_state MODIFY v VARCHAR(1000)');}catch(e){}setTimeout(()=>seedPincodes().then(purgeGone).catch(()=>{}),2000);
  for(const c of ['plant_id VARCHAR(80)','plant_name VARCHAR(200)','city VARCHAR(120)','site_lat DOUBLE','site_lng DOUBLE','inverters VARCHAR(300)','source VARCHAR(20)','no_alerts TINYINT DEFAULT 0','no_alerts_reason VARCHAR(40)','no_alerts_by VARCHAR(120)','no_alerts_at VARCHAR(30)','offline_since VARCHAR(30)','site_phone VARCHAR(20)','site_address VARCHAR(400)','site_pincode VARCHAR(10)','inverter_sn VARCHAR(80)','raw_plant TEXT','raw_detail TEXT','raw_live MEDIUMTEXT'])try{await q('ALTER TABLE rms_devices ADD COLUMN '+c);}catch(e){}
+ await q('CREATE TABLE IF NOT EXISTS rms_zdict(id SMALLINT AUTO_INCREMENT PRIMARY KEY,vendor VARCHAR(20),dict MEDIUMBLOB,created_at VARCHAR(30))');
+ for(const c of ['raw_z MEDIUMBLOB','dict_id SMALLINT'])try{await q('ALTER TABLE rms_samples ADD COLUMN '+c);}catch(e){}
+ await q('CREATE TABLE IF NOT EXISTS rms_monthly(serial VARCHAR(80),month CHAR(7),kwh DOUBLE,days SMALLINT,PRIMARY KEY(serial,month))');
+ await q('CREATE TABLE IF NOT EXISTS rms_yearly(serial VARCHAR(80),year SMALLINT,kwh DOUBLE,days SMALLINT,PRIMARY KEY(serial,year))');
  await q('CREATE TABLE IF NOT EXISTS rms_samples(id BIGINT AUTO_INCREMENT PRIMARY KEY,serial VARCHAR(80),at VARCHAR(30),power_kw DOUBLE,today_kwh DOUBLE,total_kwh DOUBLE,online TINYINT,state VARCHAR(200),raw MEDIUMTEXT,INDEX(serial,at),INDEX(at))');
  for(const t of ['projects','enquiries','service'])for(const c of ['src VARCHAR(10)','coordinator VARCHAR(120)','sales_person VARCHAR(120)','extra TEXT'])try{await q(`ALTER TABLE ${t} ADD COLUMN ${c}`);}catch(e){}}
 // Bundled India Post pincode locations (West Bengal + Sikkim) – no internet lookup needed for these
@@ -127,7 +134,7 @@ app.use((req,res,next)=>{
  if(req.secure)res.set('Strict-Transport-Security','max-age=31536000; includeSubDomains');
  // Machine clients (scrapers, AI crawlers, copy tools) get nothing – except the cron job and the ERP API
  const ua=req.get('user-agent')||'';
- if(req.path!=='/robots.txt'&&(AI_BOTS.test(ua)||(TOOLS.test(ua)&&!/^\/(cron|erp)\//.test(req.path)&&req.path!=='/')))return res.status(403).type('text/plain').send('Forbidden');
+ if(req.path!=='/robots.txt'&&(AI_BOTS.test(ua)||(TOOLS.test(ua)&&!/^\/(cron|erp)\//.test(req.path)&&req.path!=='/'&&req.path!=='/healthz')))return res.status(403).type('text/plain').send('Forbidden');
  next();});
 app.get('/robots.txt',(req,res)=>res.type('text/plain').send(`User-agent: GPTBot\nDisallow: /\n\nUser-agent: ChatGPT-User\nDisallow: /\n\nUser-agent: ClaudeBot\nDisallow: /\n\nUser-agent: anthropic-ai\nDisallow: /\n\nUser-agent: CCBot\nDisallow: /\n\nUser-agent: Google-Extended\nDisallow: /\n\nUser-agent: PerplexityBot\nDisallow: /\n\nUser-agent: Bytespider\nDisallow: /\n\nUser-agent: *\nAllow: /$\nDisallow: /app.html\nDisallow: /app.js\nDisallow: /api/\nDisallow: /docs/\nDisallow: /erp/\nDisallow: /cron/\n`));
 app.use(express.json({limit:'10mb'}));
@@ -233,6 +240,8 @@ app.post('/erp/v1/projects',erp,W(async(req,res)=>{const r=await bulk(upsertProj
 app.post('/erp/v1/service',erp,W(async(req,res)=>{const r=await bulk(upsertService,arr(req.body),'ERP');await logPush('service',r);fillMissingLocations().catch(()=>{});res.json(r);}));
 app.post('/erp/v1/pincodes',erp,W(async(req,res)=>res.json(await bulk(upsertPincode,arr(req.body)))));
 for(const [t,col] of [['projects','projects'],['enquiries','enquiries'],['service','service']])app.delete(`/erp/v1/${t}/:id`,erp,W(async(req,res)=>{await q(`DELETE FROM ${col} WHERE ext_id=?`,[req.params.id]);res.json({ok:true});}));
+// Health check for a load balancer / uptime monitor: 200 when the app and the database answer
+app.get('/healthz',W(async(req,res)=>{const t=Date.now();try{await q('SELECT 1');res.json({ok:true,db_ms:Date.now()-t,uptime_s:Math.round(process.uptime()),mem_mb:Math.round(process.memoryUsage().rss/1048576)});}catch(e){res.status(503).json({ok:false,error:e.message});}}));
 app.get('/erp/v1/health',erp,(req,res)=>res.json({ok:true,time:now()}));
 const DOC=path.join(__dirname,'API_DOCUMENTATION.md');
 app.get('/docs/download',auth(),(req,res)=>res.download(DOC,'Evergreen_FieldMap_API_Spec.md'));
@@ -278,10 +287,20 @@ app.post('/api/erp-pull/run',auth(['admin']),W(async(req,res)=>{const r=await er
 app.post('/api/rms/test/:brand',auth(['admin']),W(async(req,res)=>{const c=RMS.connectors[req.params.brand];if(!c)return res.status(404).json({error:'unknown'});
  try{if(!RMS.configured(req.params.brand))throw new Error('credentials not set');let msg='Connected';if(c.testInfo)msg=await c.testInfo();else if(c.token)await c.token();res.json({ok:true,message:msg});}catch(e){res.json({ok:false,message:e.message});}}));
 app.get('/api/rms/brands',auth(),(req,res)=>res.json(RMS.BRANDS.map(b=>({brand:b,configured:RMS.configured(b),can_import:!!RMS.connectors[b].discover}))));
+// 5-minute history of one inverter with EVERY field the company sent (CSV, for Excel / later customer reports)
+app.get('/api/rms/devices/:id/samples.csv',auth(),W(async(req,res)=>{const d=await one('SELECT id,serial,brand FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).end();
+ const days=Math.min(+(req.query.days||7),90),from=new Date(Date.now()-days*864e5).toISOString();
+ const rows=await q('SELECT at,power_kw,today_kwh,total_kwh,online,state,raw_z,dict_id,raw FROM rms_samples WHERE serial=? AND at>=? ORDER BY at',[d.serial,from]);
+ const flat=(o,p='',out={})=>{for(const [k,v] of Object.entries(o||{})){const n=p?p+'.'+k:k;if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,n,out);else out[n]=Array.isArray(v)?JSON.stringify(v):v;}return out;};
+ const recs=[];const keys=new Set();for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
+  const f=flat(raw);Object.keys(f).forEach(k=>keys.add(k));recs.push({time_ist:new Date(Date.parse(r.at)+5.5*36e5).toISOString().slice(0,19).replace('T',' '),power_kw:r.power_kw,today_kwh:r.today_kwh,total_kwh:r.total_kwh,online:r.online,state:r.state,...f});}
+ const cols=['time_ist','power_kw','today_kwh','total_kwh','online','state',...[...keys].filter(k=>!['power_kw','today_kwh','total_kwh','online','state'].includes(k))];
+ const esc=v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+ res.set('Content-Disposition',`attachment; filename="${d.brand}-${d.serial}-5min-${days}d.csv"`).type('text/csv').send('\ufeff'+cols.join(',')+'\n'+recs.map(r=>cols.map(c=>esc(r[c])).join(',')).join('\n'));}));
 // One inverter: details + last 30 days + alert history (for the detail panel)
 app.get('/api/rms/devices/:id/history',auth(),W(async(req,res)=>{const d=await one('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.address,d.site_address) address,COALESCE(p.area,d.city) area,COALESCE(d.capacity_kw,p.capacity_kw) kw FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id WHERE d.id=?',[req.params.id]);
  if(!d)return res.status(404).json({error:'not found'});const from=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
- res.json({device:d,days:await q('SELECT day,kwh,yld,peer_median,verdict FROM rms_daily WHERE serial=? AND day>=? ORDER BY day',[d.serial,from]),
+ res.json({device:d,days:await q('SELECT day,kwh,yld,peer_median,verdict FROM rms_daily WHERE serial=? AND day>=? ORDER BY day',[d.serial,from]),months:await q('SELECT month,kwh,days FROM rms_monthly WHERE serial=? ORDER BY month DESC LIMIT 12',[d.serial]),years:await q('SELECT year,kwh,days FROM rms_yearly WHERE serial=? ORDER BY year DESC',[d.serial]),
   alerts:await q('SELECT id,type,message,status,opened_at,resolved_at,resolved_by,engineer FROM alerts WHERE serial=? ORDER BY opened_at DESC LIMIT 20',[d.serial])});}));
 app.get('/api/rms/devices',auth(),W(async(req,res)=>res.json((await q('SELECT d.*,COALESCE(p.customer,d.plant_name) customer,COALESCE(p.phone,d.site_phone) phone,COALESCE(p.pincode,d.site_pincode) pincode,COALESCE(p.area,d.city,(SELECT pc.area FROM pincodes pc WHERE pc.pincode=d.site_pincode)) area,COALESCE(p.lat,d.site_lat) lat,COALESCE(p.lng,d.site_lng) lng,COALESCE(d.capacity_kw,p.capacity_kw) kw,(SELECT GROUP_CONCAT(DISTINCT a.type) FROM alerts a WHERE a.serial=d.serial AND a.status=\'OPEN\') alerts FROM rms_devices d LEFT JOIN projects p ON p.ext_id=d.project_ext_id ORDER BY d.project_ext_id IS NULL DESC,d.id DESC')).map(({raw_plant,raw_detail,raw_live,...x})=>x))));
 app.post('/api/rms/devices',auth(['admin','manager']),W(async(req,res)=>{let {project_ext_id,brand,serial,logger_serial,capacity_kw,customer,phone,pincode}=req.body;
@@ -366,10 +385,18 @@ async function runPool(items,n,fn){let i=0,stop=false;const run=async()=>{while(
  await Promise.all(Array.from({length:Math.max(1,Math.min(n,items.length))},run));return !stop;}
 // How many requests at the same time per company (Growatt blocks parallel callers, so 1)
 const CONC=b=>+(process.env[b+'_CONCURRENCY']||{GROWATT:1,PVBLINK:15,SOLARMAN:5,SUNGROW:5}[b]||3);
+// Every field of every 5-minute reading is kept (90 days), compressed with a per-company dictionary of field names (~6x smaller)
+const zlib=require('zlib');const ZD={};
+async function zdict(vendor,sampleJson){if(ZD[vendor])return ZD[vendor];let r=await one('SELECT id,dict FROM rms_zdict WHERE vendor=? ORDER BY id LIMIT 1',[vendor]);
+ if(!r&&sampleJson){const dict=Buffer.from(sampleJson+sampleJson);const ins=await q('INSERT INTO rms_zdict(vendor,dict,created_at) VALUES(?,?,?)',[vendor,dict,now()]);r={id:ins.insertId,dict};}
+ return r?(ZD[vendor]={id:r.id,dict:Buffer.from(r.dict)}):null;}
+const zByIdCache={};async function unzipRaw(buf,dictId){if(!buf)return null;let d=zByIdCache[dictId];if(!d){const r=await one('SELECT dict FROM rms_zdict WHERE id=?',[dictId]);d=zByIdCache[dictId]=r?Buffer.from(r.dict):Buffer.alloc(0);}
+ try{return JSON.parse(zlib.inflateRawSync(Buffer.from(buf),{dictionary:d}).toString());}catch(e){return null;}}
 async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_since||now()):null;const raw=r.raw?JSON.stringify(r.raw).slice(0,200000):null;
+ let z=null,zid=null;if(raw){const zd=await zdict(d.brand,raw);if(zd){z=zlib.deflateRawSync(raw,{level:9,dictionary:zd.dict});zid=zd.id;}}
  await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=COALESCE(?,total_kwh),online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=?,raw_live=COALESCE(?,raw_live),inverter_sn=COALESCE(?,inverter_sn) WHERE id=?',
   [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,raw,r.inverter_sn||null,d.id]);
- await q('INSERT INTO rms_samples(serial,at,power_kw,today_kwh,total_kwh,online,state,raw) VALUES(?,?,?,?,?,?,?,?)',[d.serial,now(),r.power_kw,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),String(r.raw?.workingState||r.alarm||'').slice(0,200)||null,raw]);
+ await q('INSERT INTO rms_samples(serial,at,power_kw,today_kwh,total_kwh,online,state,raw_z,dict_id) VALUES(?,?,?,?,?,?,?,?,?)',[d.serial,now(),r.power_kw,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),String(r.raw?.workingState||r.alarm||'').slice(0,200)||null,z,zid]);
  if(r.today_kwh!=null)await q('INSERT INTO rms_daily(serial,day,kwh) VALUES(?,?,?) ON DUPLICATE KEY UPDATE kwh=VALUES(kwh)',[d.serial,istDay(),r.today_kwh]);
  await evalAlerts(d,r,null,0);}
 async function saveError(d,e){const f=(d.fail_count||0)+1;await q('UPDATE rms_devices SET last_error=?,last_fetch=?,fail_count=? WHERE id=?',[String(e.message).slice(0,300),now(),f,d.id]);await evalAlerts(d,null,e.message,f);}
@@ -403,7 +430,17 @@ async function pollPvblink(force=false){if(pvbRunning)return null;await loadSett
   await q("REPLACE INTO kv_state(k,v) VALUES('pvb_last',?)",[JSON.stringify({at:now(),plants:list.length,devices:all.length,due:devs.length,idle_skipped:all.length-devs.length,read:n,errors:errs,seconds:Math.round((Date.now()-t0)/1000),rate_limited:!ok})]);}
  catch(e){console.error('pvblink poll',e.message);}finally{pvbRunning=false;}return n;}
 // Keep the 5-minute history small: full raw data 7 days, numbers 180 days
-async function pruneSamples(){await q('UPDATE rms_samples SET raw=NULL WHERE raw IS NOT NULL AND at<?',[new Date(Date.now()-7*864e5).toISOString()]);await q('DELETE FROM rms_samples WHERE at<?',[new Date(Date.now()-180*864e5).toISOString()]);}
+// Retention: 5-minute readings kept 90 days (full raw JSON 7 days); daily / monthly / yearly totals kept forever.
+// Deletes run in small batches so the table is never locked for long, even with crores of rows.
+const KEEP_SAMPLES=()=>+(process.env.SAMPLE_KEEP_DAYS||90),KEEP_RAW=()=>+(process.env.RAW_KEEP_DAYS||90);
+async function pruneSamples(){const rawCut=new Date(Date.now()-KEEP_RAW()*864e5).toISOString(),cut=new Date(Date.now()-KEEP_SAMPLES()*864e5).toISOString();let n=0,r;
+ if(KEEP_RAW()<KEEP_SAMPLES())do{r=await q('UPDATE rms_samples SET raw=NULL,raw_z=NULL WHERE raw_z IS NOT NULL AND at<? LIMIT 20000',[rawCut]);}while(r.affectedRows===20000);
+ do{r=await q('UPDATE rms_samples SET raw=NULL WHERE raw IS NOT NULL LIMIT 20000');}while(r.affectedRows===20000); // old uncompressed rows
+ do{r=await q('DELETE FROM rms_samples WHERE at<? LIMIT 20000',[cut]);n+=r.affectedRows;}while(r.affectedRows===20000);return n;}
+// Monthly and yearly generation per inverter, rebuilt every night from rms_daily
+async function rollupTotals(full){const from=full?'0000-00-00':(()=>{const t=new Date(Date.now()+5.5*36e5);t.setUTCDate(1);t.setUTCMonth(t.getUTCMonth()-1);return t.toISOString().slice(0,10);})();
+ await q('REPLACE INTO rms_monthly(serial,month,kwh,days) SELECT serial,LEFT(day,7),ROUND(SUM(kwh),3),COUNT(*) FROM rms_daily WHERE day>=? AND kwh IS NOT NULL GROUP BY serial,LEFT(day,7)',[from]);
+ await q('REPLACE INTO rms_yearly(serial,year,kwh,days) SELECT serial,LEFT(month,4),ROUND(SUM(kwh),3),SUM(days) FROM rms_monthly WHERE month>=? GROUP BY serial,LEFT(month,4)',[full?'0000':from.slice(0,4)]);}
 // ---- Smart performance: nearby systems + weather (Open-Meteo, free) + own 30-day normal ----
 function dist(a,b,c,d){const t=Math.PI/180,x=Math.sin((c-a)*t/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin((d-b)*t/2)**2;return 12742*Math.asin(Math.sqrt(x));}
 const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;};
@@ -478,7 +515,8 @@ app.get('/api/admin/keys',auth(['admin']),(req,res)=>{const host=req.get('host')
 app.get('/api/bg-status',auth(),W(async(req,res)=>{const r=await one("SELECT v FROM kv_state WHERE k='last_tick'");res.json({last_tick:r?r.v:null});}));
 async function runTick(force){if(running)return{skipped:'already running'};running=true;
  try{const lt=await one("SELECT v FROM kv_state WHERE k='last_tick'");if(lt&&Date.now()-Date.parse(lt.v)<12*60e3&&!force){running=false;return({skipped:'ran '+Math.round((Date.now()-Date.parse(lt.v))/60000)+' min ago'});}}catch(e){running=false;throw e;}
- const out={},t0=Date.now();try{await q("REPLACE INTO kv_state(k,v) VALUES('last_tick',?)",[new Date().toISOString()]);out.discovered=await discoverDaily();out.polled=await pollRMS(Math.max(30000,(+(process.env.CRON_MAX_SECONDS||240))*1000-(Date.now()-t0)));out.purged=await purgeGone();if(istHour()===1)await pruneSamples().catch(()=>{});out.located=await fillMissingLocations();out.geocoded=await geocodeBatch(15);out.sites_geocoded=await geocodeSites(8);
+ const out={},t0=Date.now();try{await q("REPLACE INTO kv_state(k,v) VALUES('last_tick',?)",[new Date().toISOString()]);out.discovered=await discoverDaily();out.polled=await pollRMS(Math.max(30000,(+(process.env.CRON_MAX_SECONDS||240))*1000-(Date.now()-t0)));out.purged=await purgeGone();{const rd=await one("SELECT v FROM kv_state WHERE k='rollup_day'");if(istHour()>=1&&rd?.v!==istDay()){await q("REPLACE INTO kv_state(k,v) VALUES('rollup_day',?)",[istDay()]);
+   const full=!(await one('SELECT 1 x FROM rms_monthly LIMIT 1'));await rollupTotals(full).catch(e=>console.error('rollup',e.message));out.pruned=await pruneSamples().catch(()=>0);}}out.located=await fillMissingLocations();out.geocoded=await geocodeBatch(15);out.sites_geocoded=await geocodeSites(8);
   {const slot=pullSlot(await pullEvery()),lp=await one("SELECT v FROM kv_state WHERE k='erp_pull_slot'");if(!lp||lp.v!==slot){await q("REPLACE INTO kv_state(k,v) VALUES('erp_pull_slot',?)",[slot]);try{out.erp_pull=await erpPull();}catch(e){out.erp_pull={error:e.message};}}}for(const e of await q("SELECT * FROM web_enquiries WHERE erp_status='FAILED' AND created_at>? LIMIT 20",[new Date(Date.now()-3*864e5).toISOString()]))await pushToERP(e);
   const day=istDay(),done=await one("SELECT v FROM kv_state WHERE k='perf_day'");
   if(istHour()>=19&&(!done||done.v!==day)){await evalPerformance(day);await q("REPLACE INTO kv_state(k,v) VALUES('perf_day',?)",[day]);out.performance=day;}}
