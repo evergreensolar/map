@@ -117,3 +117,8 @@ Route planner, Today board, Weekly planner and Area summary tabs were removed (c
 - Workers at the same time: PVblink 15, Deye 5, Sungrow 5, Growatt 1 (Growatt blocks parallel callers; its plant list is 1 call anyway). Change with Hostinger environment variables `PVBLINK_CONCURRENCY`, `SOLARMAN_CONCURRENCY`, `SUNGROW_CONCURRENCY`, `GROWATT_CONCURRENCY`; PVblink plant details for new plants: `PVBLINK_DETAIL_CONCURRENCY` (10).
 - Test: 260 PVblink plants with 0.3 s per reply → all read in 6 s, one login. 5,000 plants ≈ 100 s at 15 workers.
 - If a company answers "too many requests" (HTTP 429 / error_frequently_access) the round stops and continues next round.
+
+## Idle inverters are read less often
+- An inverter that is off or gives 0 kW is read every 10 min by day and every 15 min from 7 pm to 5:30 am (IST); running inverters every 5 min. PVblink: if its plant list says an idle plant is online again, it is read at once.
+- Change with `IDLE_POLL_DAY_MIN` / `IDLE_POLL_NIGHT_MIN`.
+- "Refresh now" (RMS tab) reads every inverter immediately, idle ones too; "↻" on a row or in the inverter panel reads that one inverter now.

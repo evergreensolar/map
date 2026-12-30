@@ -374,27 +374,33 @@ async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_sinc
  await evalAlerts(d,r,null,0);}
 async function saveError(d,e){const f=(d.fail_count||0)+1;await q('UPDATE rms_devices SET last_error=?,last_fetch=?,fail_count=? WHERE id=?',[String(e.message).slice(0,300),now(),f,d.id]);await evalAlerts(d,null,e.message,f);}
 const PVB_FAST=()=>process.env.INTERNAL_SCHEDULER!=='0'; // PVblink has its own 5-minute loop
-async function pollRMS(maxMs=240000){const t0=Date.now();await loadSettings();
+// Idle inverters (off / 0 kW) are read less often: 10 min by day, 15 min from 7 pm to 5:30 am (IST). Force = read now.
+const isNightIST=()=>{const t=new Date(Date.now()+5.5*36e5),h=t.getUTCHours()+t.getUTCMinutes()/60;return h>=19||h<5.5;};
+function idleWait(){return +(process.env[isNightIST()?'IDLE_POLL_NIGHT_MIN':'IDLE_POLL_DAY_MIN']||(isNightIST()?15:10));}
+function dueNow(d,force,listRow){if(force||!d.last_fetch)return true;const idle=!(+d.last_power_kw>0);if(!idle)return true;
+ if(listRow&&listRow.isOnline===true&&d.online!==1)return true; // cloud says it came back -> read now
+ return (Date.now()-new Date(d.last_fetch))/60000>=idleWait()-0.5;}
+async function pollRMS(maxMs=240000,force=false){const t0=Date.now();await loadSettings();
  const devs=await q('SELECT * FROM rms_devices ORDER BY COALESCE(last_fetch,"") ASC');let n=0;
  const byBrand={};devs.forEach(d=>(byBrand[d.brand]=byBrand[d.brand]||[]).push(d));
  await Promise.all(Object.entries(byBrand).map(async([brand,list])=>{if(!RMS.configured(brand)||(brand==='PVBLINK'&&PVB_FAST()))return;
   const c=CONC(brand);
-  const ok=await runPool(list,c,async d=>{if(Date.now()-t0>maxMs)return;
+  const ok=await runPool(list.filter(d=>dueNow(d,force)),c,async d=>{if(Date.now()-t0>maxMs)return;
    try{const r=await RMS.connectors[brand].fetchDevice(d.serial,d);await saveReading(d,r);n++;}
    catch(e){if(e.rate)throw e;await saveError(d,e);}
    if(c===1)await new Promise(r=>setTimeout(r,800));});
   if(!ok)console.log(brand+': rate limited, stopped this round');}));return n;}
 // PVblink every 5 minutes: 1 call for the whole plant list + live data per logger
 let pvbRunning=false;
-async function pollPvblink(){if(pvbRunning)return null;await loadSettings();if(!RMS.configured('PVBLINK'))return null;pvbRunning=true;const c=RMS.connectors.PVBLINK;let n=0,errs=0;
+async function pollPvblink(force=false){if(pvbRunning)return null;await loadSettings();if(!RMS.configured('PVBLINK'))return null;pvbRunning=true;const c=RMS.connectors.PVBLINK;let n=0,errs=0;
  try{const list=await c.listAll();const byPid={};list.forEach(p=>byPid[String(p.id??p.plantId)]=p);
-  const t0=Date.now(),devs=await q("SELECT * FROM rms_devices WHERE brand='PVBLINK'");
+  const t0=Date.now(),all=await q("SELECT * FROM rms_devices WHERE brand='PVBLINK'"),devs=all.filter(d=>dueNow(d,force,byPid[String(d.plant_id)]));
   // all loggers at once (15 in flight, next starts as soon as one finishes)
   const ok=await runPool(devs,CONC('PVBLINK'),async d=>{const row=byPid[String(d.plant_id)];
    if(row)await q('UPDATE rms_devices SET raw_plant=? WHERE id=?',[JSON.stringify(row).slice(0,60000),d.id]);
    try{const r=await c.fetchDevice(d.serial,d,row);await saveReading(d,r);n++;}
    catch(e){if(e.rate)throw e;errs++;await saveError(d,e);}});
-  await q("REPLACE INTO kv_state(k,v) VALUES('pvb_last',?)",[JSON.stringify({at:now(),plants:list.length,devices:devs.length,read:n,errors:errs,seconds:Math.round((Date.now()-t0)/1000),rate_limited:!ok})]);}
+  await q("REPLACE INTO kv_state(k,v) VALUES('pvb_last',?)",[JSON.stringify({at:now(),plants:list.length,devices:all.length,due:devs.length,idle_skipped:all.length-devs.length,read:n,errors:errs,seconds:Math.round((Date.now()-t0)/1000),rate_limited:!ok})]);}
  catch(e){console.error('pvblink poll',e.message);}finally{pvbRunning=false;}return n;}
 // Keep the 5-minute history small: full raw data 7 days, numbers 180 days
 async function pruneSamples(){await q('UPDATE rms_samples SET raw=NULL WHERE raw IS NOT NULL AND at<?',[new Date(Date.now()-7*864e5).toISOString()]);await q('DELETE FROM rms_samples WHERE at<?',[new Date(Date.now()-180*864e5).toISOString()]);}
@@ -460,7 +466,11 @@ app.get('/api/rms/debug/:id',auth(['admin','manager']),W(async(req,res)=>{await 
  if(!RMS.configured(d.brand))return res.json({ok:false,message:d.brand+' credentials not saved'});
  try{const r=await RMS.connectors[d.brand].fetchDevice(d.serial,d);res.json({ok:true,used:d.plant_id?'plant '+d.plant_id:'serial '+d.serial,power_kw:r.power_kw,today_kwh:r.today_kwh,total_kwh:r.total_kwh,raw:JSON.stringify(r.raw).slice(0,1500)});}
  catch(e){res.json({ok:false,used:d.plant_id?'plant '+d.plant_id:'serial '+d.serial,message:e.message});}}));
-app.post('/api/rms/refresh',auth(['admin','manager']),(req,res)=>{pollRMS().catch(console.error);res.json({ok:true});});
+app.post('/api/rms/refresh',auth(['admin','manager']),(req,res)=>{pollRMS(240000,true).catch(console.error);pollPvblink(true).catch(console.error);res.json({ok:true});});
+app.post('/api/rms/devices/:id/refresh',auth(['admin','manager','engineer']),W(async(req,res)=>{await loadSettings();const d=await one('SELECT * FROM rms_devices WHERE id=?',[req.params.id]);if(!d)return res.status(404).json({error:'not found'});
+ if(!RMS.configured(d.brand))return res.json({ok:false,message:'API key for '+d.brand+' not set'});
+ try{const r=await RMS.connectors[d.brand].fetchDevice(d.serial,d);await saveReading(d,r);res.json({ok:true,power_kw:r.power_kw,today_kwh:r.today_kwh,online:r.online});}
+ catch(e){await saveError(d,e);res.json({ok:false,message:e.message});}}));
 app.post('/api/rms/evaluate',auth(['admin','manager']),W(async(req,res)=>{const day=req.body?.day||istDay();await evalPerformance(day);res.json({ok:true,day});}));
 // ---- CRON (shared hosting: app sleeps, so cPanel cron calls this every 15 min) ----
 let running=false;
