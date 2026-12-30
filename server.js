@@ -361,6 +361,11 @@ async function evalAlerts(d,r,err,fails){const hr=istHour(),daylight=hr>=9&&hr<=
   if(want[a.type])continue;if(a.type==='OFFLINE'&&r&&r.online===false)continue; // still offline – keep the alert (and its follow-up history)
   if(err&&a.type!=='OFFLINE')continue;if(err&&fails>=3)continue;await autoResolve(a.id,'inverter back to normal');}}
 // Save one reading: latest values on the device, every field the cloud returned (raw_live), a 5-minute sample, daily kWh, alerts
+// Run fn over items with at most n in flight; stop starting new ones after a rate-limit reply
+async function runPool(items,n,fn){let i=0,stop=false;const run=async()=>{while(!stop&&i<items.length){const it=items[i++];try{await fn(it);}catch(e){if(e&&e.rate)stop=true;}}};
+ await Promise.all(Array.from({length:Math.max(1,Math.min(n,items.length))},run));return !stop;}
+// How many requests at the same time per company (Growatt blocks parallel callers, so 1)
+const CONC=b=>+(process.env[b+'_CONCURRENCY']||{GROWATT:1,PVBLINK:15,SOLARMAN:5,SUNGROW:5}[b]||3);
 async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_since||now()):null;const raw=r.raw?JSON.stringify(r.raw).slice(0,200000):null;
  await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=COALESCE(?,total_kwh),online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=?,raw_live=COALESCE(?,raw_live),inverter_sn=COALESCE(?,inverter_sn) WHERE id=?',
   [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,raw,r.inverter_sn||null,d.id]);
@@ -373,20 +378,23 @@ async function pollRMS(maxMs=240000){const t0=Date.now();await loadSettings();
  const devs=await q('SELECT * FROM rms_devices ORDER BY COALESCE(last_fetch,"") ASC');let n=0;
  const byBrand={};devs.forEach(d=>(byBrand[d.brand]=byBrand[d.brand]||[]).push(d));
  await Promise.all(Object.entries(byBrand).map(async([brand,list])=>{if(!RMS.configured(brand)||(brand==='PVBLINK'&&PVB_FAST()))return;
-  for(const d of list){if(Date.now()-t0>maxMs)break;
+  const c=CONC(brand);
+  const ok=await runPool(list,c,async d=>{if(Date.now()-t0>maxMs)return;
    try{const r=await RMS.connectors[brand].fetchDevice(d.serial,d);await saveReading(d,r);n++;}
-   catch(e){if(e.rate){console.log(brand+': rate limited, stopping this round');break;}await saveError(d,e);}
-   await new Promise(r=>setTimeout(r,800));}}));return n;}
+   catch(e){if(e.rate)throw e;await saveError(d,e);}
+   if(c===1)await new Promise(r=>setTimeout(r,800));});
+  if(!ok)console.log(brand+': rate limited, stopped this round');}));return n;}
 // PVblink every 5 minutes: 1 call for the whole plant list + live data per logger
 let pvbRunning=false;
 async function pollPvblink(){if(pvbRunning)return null;await loadSettings();if(!RMS.configured('PVBLINK'))return null;pvbRunning=true;const c=RMS.connectors.PVBLINK;let n=0,errs=0;
  try{const list=await c.listAll();const byPid={};list.forEach(p=>byPid[String(p.id??p.plantId)]=p);
-  for(const d of await q("SELECT * FROM rms_devices WHERE brand='PVBLINK'")){const row=byPid[String(d.plant_id)];
+  const t0=Date.now(),devs=await q("SELECT * FROM rms_devices WHERE brand='PVBLINK'");
+  // all loggers at once (15 in flight, next starts as soon as one finishes)
+  const ok=await runPool(devs,CONC('PVBLINK'),async d=>{const row=byPid[String(d.plant_id)];
    if(row)await q('UPDATE rms_devices SET raw_plant=? WHERE id=?',[JSON.stringify(row).slice(0,60000),d.id]);
    try{const r=await c.fetchDevice(d.serial,d,row);await saveReading(d,r);n++;}
-   catch(e){if(e.rate)break;errs++;await saveError(d,e);}
-   await new Promise(r=>setTimeout(r,200));}
-  await q("REPLACE INTO kv_state(k,v) VALUES('pvb_last',?)",[JSON.stringify({at:now(),plants:list.length,read:n,errors:errs})]);}
+   catch(e){if(e.rate)throw e;errs++;await saveError(d,e);}});
+  await q("REPLACE INTO kv_state(k,v) VALUES('pvb_last',?)",[JSON.stringify({at:now(),plants:list.length,devices:devs.length,read:n,errors:errs,seconds:Math.round((Date.now()-t0)/1000),rate_limited:!ok})]);}
  catch(e){console.error('pvblink poll',e.message);}finally{pvbRunning=false;}return n;}
 // Keep the 5-minute history small: full raw data 7 days, numbers 180 days
 async function pruneSamples(){await q('UPDATE rms_samples SET raw=NULL WHERE raw IS NOT NULL AND at<?',[new Date(Date.now()-7*864e5).toISOString()]);await q('DELETE FROM rms_samples WHERE at<?',[new Date(Date.now()-180*864e5).toISOString()]);}

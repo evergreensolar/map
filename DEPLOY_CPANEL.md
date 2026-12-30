@@ -111,3 +111,9 @@ Wait 10 seconds and open the site again, then login.
 
 ## Removed (planning now lives in PVERP)
 Route planner, Today board, Weekly planner and Area summary tabs were removed (code and APIs). The app now opens on ⚡ Generation. RMS tab shows a per-company table: total inverters, mapped to ERP project, data coming in the last hour, online now, last data.
+
+## Parallel reading (many inverters)
+- Inverter data is read by a pool of workers that take the next inverter from the queue as soon as one reply comes back (no waiting for a whole batch).
+- Workers at the same time: PVblink 15, Deye 5, Sungrow 5, Growatt 1 (Growatt blocks parallel callers; its plant list is 1 call anyway). Change with Hostinger environment variables `PVBLINK_CONCURRENCY`, `SOLARMAN_CONCURRENCY`, `SUNGROW_CONCURRENCY`, `GROWATT_CONCURRENCY`; PVblink plant details for new plants: `PVBLINK_DETAIL_CONCURRENCY` (10).
+- Test: 260 PVblink plants with 0.3 s per reply → all read in 6 s, one login. 5,000 plants ≈ 100 s at 15 workers.
+- If a company answers "too many requests" (HTTP 429 / error_frequently_access) the round stops and continues next round.

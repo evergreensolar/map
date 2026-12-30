@@ -104,7 +104,9 @@ const connectors={
  PVBLINK:{ // PVblink Open API v1 (cloud.pvblink.com/pvblinkdata-api-details): token -> plant list (all dealer plants) -> detail + live per plant/logger
   env:['PVBLINK_CLIENT_ID','PVBLINK_CLIENT_SECRET','PVBLINK_EMAIL','PVBLINK_PASSWORD','PVBLINK_BASE'],
   base(){return (E('PVBLINK_BASE')||'https://api-cloud.pvblink.com/api/pvblinkdata/v1').trim().replace(/\/+$/,'');},
-  async token(){const t=tokens.PVBLINK;if(t&&t.exp>Date.now())return t.v;
+  _login:null, // one login shared by all parallel requests
+  async token(){const t=tokens.PVBLINK;if(t&&t.exp>Date.now())return t.v;if(this._login)return this._login;this._login=this._token().finally(()=>{this._login=null;});return this._login;},
+  async _token(){
    const basic=Buffer.from(`${String(E('PVBLINK_CLIENT_ID')).trim()}:${String(E('PVBLINK_CLIENT_SECRET')).trim()}`).toString('base64');
    const r=await fetch(this.base()+'/user/exchange/token',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Basic '+basic},signal:AbortSignal.timeout(25000),
     body:JSON.stringify({email:String(E('PVBLINK_EMAIL')).trim(),password:Buffer.from((E('PVBLINK_PASSWORD')||'')).toString('base64')})});
@@ -131,12 +133,13 @@ const connectors={
   async plantId(logger){if(!this.plants||Date.now()-this.plantsAt>6*3600e3)await this.listAll();
    const p=this.plants.find(x=>this.loggers(x).includes(String(logger)));if(!p)throw new Error('PVblink: logger '+logger+' not found in plant list');return p.id??p.plantId;},
   // Daily: every plant + logger; plant detail gives customer phone and address (used to link to ERP projects)
-  async discover(known,maxMs=200000){const t0=Date.now(),l=await this.listAll(),out=[];let complete=true;
-   for(const p of l){for(const lg of this.loggers(p)){const pid=String(p.id??p.plantId);
-     const rec={plant_id:pid,plant_name:p.name||null,capacity_kw:num(p.capacity),logger_serial:lg,serial:null,raw_plant:p};
-     if(!known.has(pid+'|'+lg)){if(Date.now()-t0<maxMs){try{const d=await this.get(`/plant/s/detail/${pid}/${lg}`);rec.raw_detail=d;rec.phone=d.phone||null;rec.address=d.address||null;}catch(e){if(e.rate)throw e;}await sleep(250);}else complete=false;}
-     out.push(rec);}}
-   return{list:out,complete};},
+  async discover(known,maxMs=200000){const t0=Date.now(),l=await this.listAll(),out=[];let complete=true,stop=false;
+   for(const p of l)for(const lg of this.loggers(p)){const pid=String(p.id??p.plantId);out.push({plant_id:pid,plant_name:p.name||null,capacity_kw:num(p.capacity),logger_serial:lg,serial:null,raw_plant:p,_new:!known.has(pid+'|'+lg)});}
+   // plant detail (phone, address) only for new plants – 10 at the same time
+   const todo=out.filter(r=>r._new);let i=0;const n=+(E('PVBLINK_DETAIL_CONCURRENCY')||10);
+   await Promise.all(Array.from({length:Math.min(n,todo.length)},async()=>{while(!stop&&i<todo.length){const rec=todo[i++];if(Date.now()-t0>maxMs){complete=false;return;}
+    try{const d=await this.get(`/plant/s/detail/${rec.plant_id}/${rec.logger_serial}`);rec.raw_detail=d;rec.phone=d.phone||null;rec.address=d.address||null;}catch(e){if(e.rate){stop=true;complete=false;}}}}));
+   out.forEach(r=>delete r._new);return{list:out,complete};},
   async fetchDevice(sn,dev,plantRow){const logger=dev?.logger_serial||sn;const pid=dev?.plant_id||await this.plantId(logger);let d;
    try{d=await this.get(`/plant/s/live/${pid}/${logger}`);}
    catch(e){if(e.rate)throw e;const p=plantRow||(this.plants||[]).find(x=>String(x.id)===String(pid));
