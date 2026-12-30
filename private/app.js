@@ -16,13 +16,13 @@ async function init(){try{ME=await api('/auth/me');}catch(e){return;}$('login').
  const s=await api('/api/summary');const opt=(a)=>'<option value="">All</option>'+a.map(x=>`<option>${x}</option>`).join('');
  $('fTeam').innerHTML=opt(s.filters.teams);$('fEng').innerHTML=opt(s.filters.engineers);$('fSrc').innerHTML=opt(s.filters.sources);
  if(ME.role==='engineer'&&ME.team)$('fTeam').value=ME.team;await mBucket(MB);
- const hb0=(location.hash.split('/')[1]||'').toUpperCase();if(hb0)RB=hb0; // company page survives refresh
+ const HDEV=(location.hash.match(/^#device\/(\d+)/)||[])[1];const hb0=HDEV?'':(location.hash.split('/')[1]||'').toUpperCase();if(hb0){RB=hb0;$('rHideNo').checked=true;$('rSort').value='genhi';} // company page survives refresh
  let t=location.hash.slice(1).split('/')[0];if(!t)try{t=localStorage.getItem('ef_tab')||'';}catch(e){}
  const tb=(t&&document.querySelector(`header button[data-p="${t}"]`))||document.querySelector('header button[data-p="genPage"]'); // default: Generation (also when a removed tab was saved)
- if(tb&&tb.style.display!=='none')show(tb);bgStatus();}
+ if(tb&&tb.style.display!=='none')show(tb);bgStatus();if(HDEV)dev(HDEV,'rmsPage');}
 function show(b){document.querySelectorAll('header button[data-p]').forEach(x=>x.classList.remove('on'));b.classList.add('on');
  try{history.replaceState(null,'','#'+b.dataset.p+(b.dataset.p==='rmsPage'&&typeof RB!=='undefined'&&RB?'/'+RB:''));localStorage.setItem('ef_tab',b.dataset.p);}catch(e){}LAST_REFRESH=Date.now();
- ['mapPage','genPage','rmsPage','alertPage','importPage','usersPage','docsPage'].forEach(p=>$(p).style.display='none');$(b.dataset.p).style.display=['mapPage','genPage'].includes(b.dataset.p)?'flex':'block';
+ ['mapPage','genPage','rmsPage','alertPage','importPage','usersPage','docsPage','devPage'].forEach(p=>$(p).style.display='none');if(b.dataset.p)flow3dStop&&flow3dStop();$(b.dataset.p).style.display=['mapPage','genPage'].includes(b.dataset.p)?'flex':'block';
  if(b.dataset.p=='mapPage')map.invalidateSize();if(b.dataset.p=='rmsPage')rmsPage();if(b.dataset.p=='genPage')genPage();if(b.dataset.p=='alertPage')alertsPage();if(b.dataset.p=='usersPage')users();if(b.dataset.p=='importPage')dataStatus();if(b.dataset.p=='docsPage')docs();}
 const fmt=d=>d?d.split('-').reverse().join('/'):'-';
 async function load(keepView){const st=[...$('fStage').selectedOptions].map(o=>o.value).join(',');const q=new URLSearchParams({stage:st,from:$('fFrom').value,to:$('fTo').value,team:$('fTeam').value,engineer:$('fEng').value,datefield:$('fDateField').value});
@@ -74,11 +74,12 @@ function rDraw(){const low=+(window.LOWGEN||2.5),late=new Date().getHours()>=17,
  $('rStats').innerHTML=chips.map(([k,t])=>`<button class="chip ${RF===k?'on':''} c-${k||'all'}" onclick="RF='${k}';rDraw()"><b>${cnt(k)}</b>${t}</button>`).join('');
  rBrandTable();rCompanyMode();let l=RDATA.filter(x=>!RB||x.brand===RB).filter(tests[RF]||tests['']).filter(x=>!qq||`${x.customer||''} ${x.serial} ${x.logger_serial||''} ${x.area||''} ${x.phone||''} ${x.project_ext_id||''} ${x.pincode||''}`.toLowerCase().includes(qq));
  const rank=x=>({err:0,bad:0,wait:2,ok:3})[rState(x)[0]]-(x.alerts?1:0)-((x.flags||[]).length?0.5:0)+(x.no_alerts?4:0),srt=$('rSort').value;
- RVIEW=l;l.sort(srt==='name'?(a,b)=>(a.customer||'').localeCompare(b.customer||''):srt==='kw'?(a,b)=>(+b.kw||0)-(+a.kw||0):srt==='gen'?(a,b)=>(yieldOf(a)??99)-(yieldOf(b)??99):(a,b)=>rank(a)-rank(b)||(yieldOf(a)??99)-(yieldOf(b)??99));
+ if($('rHideNo').checked)l=l.filter(x=>x.last_fetch&&rState(x)[0]!=='err');
+ RVIEW=l;l.sort(srt==='name'?(a,b)=>(a.customer||'').localeCompare(b.customer||''):srt==='kw'?(a,b)=>(+b.kw||0)-(+a.kw||0):srt==='genhi'?(a,b)=>(yieldOf(b)??-1)-(yieldOf(a)??-1):srt==='gen'?(a,b)=>(yieldOf(a)??99)-(yieldOf(b)??99):(a,b)=>rank(a)-rank(b)||(yieldOf(a)??99)-(yieldOf(b)??99));
  const canEdit=['admin','manager'].includes(ME.role);
  $('rTbl').innerHTML=l.length?'<table class="rt"><tr><th>Customer</th><th>Project</th><th>Inverter</th><th class="n">Size</th><th class="n">Now</th><th class="n">Today</th><th>Yield today</th><th>Status</th><th>Updated</th><th></th></tr>'+
  l.map(x=>{const [st,label]=rState(x),y=yieldOf(x),lowY=late&&y!=null&&y<low;
-  return `<tr class="${st==='bad'||st==='err'?'rbad':''}"><td><a href="#" class="lnk" onclick="dev(${x.id});return false"><b>${x.customer||'—'}</b></a><div class="sub">${[x.phone,x.area,x.pincode].filter(Boolean).join(' · ')}</div></td>
+  return `<tr class="${st==='bad'||st==='err'?'rbad':''}"><td>${/^gen/.test($('rSort').value)?`<span class="tag" style="margin-right:4px">#${l.indexOf(x)+1}</span>`:''}<a href="#" class="lnk" onclick="dev(${x.id});return false"><b>${x.customer||'—'}</b></a><div class="sub">${[x.phone,x.area,x.pincode].filter(Boolean).join(' · ')}</div></td>
   <td>${x.project_ext_id?x.project_ext_id+(String(x.project_ext_id).startsWith('TMP-')?' <span class="tag">temporary</span>':''):'<span class="tag warn">Not linked</span>'}</td>
   <td>${x.brand==='SOLARMAN'?'DEYE':x.brand}<div class="sub mono">${x.serial}${x.logger_serial?' · '+x.logger_serial:''}</div></td>
   <td class="n">${f2(x.kw,2)} kW</td><td class="n">${f2(x.last_power_kw,2)} kW</td><td class="n">${f2(x.today_kwh)} kWh</td>
@@ -96,7 +97,7 @@ async function rTest(id){const r=await api('/api/rms/debug/'+id);
 async function rDel(id){if(confirm('Remove this inverter link?')){await api('/api/rms/devices/'+id,{method:'DELETE'});rmsPage();}}
 async function rRefresh(){await api('/api/rms/refresh',{method:'POST'});alert('Reading ALL inverters now (also the idle ones). The list updates in about a minute.');setTimeout(()=>rmsPage(true),45000);}
 async function rOne(id,btn){if(btn){btn.disabled=true;btn.textContent='…';}const r=await api(`/api/rms/devices/${id}/refresh`,{method:'POST'});
- if(!r.ok)alert('No data: '+(r.message||''));const p=document.querySelector('header button.on')?.dataset.p;if(p==='rmsPage')await rmsPage(true);if($('drawer').classList.contains('open'))dev(id);}
+ if(!r.ok)alert('No data: '+(r.message||''));const p=document.querySelector('header button.on')?.dataset.p;if(p==='rmsPage')await rmsPage(true);if($('devPage').style.display==='block')dev(id);}
 const ATYPE={FAULT:'#ff5d6c',GRID:'#9fb3c8',OFFLINE:'#ff8a65',LOW_GEN:'#ffad3b',CLEANING:'#3ec7ff'};
 const ANAME={FAULT:'Inverter fault – engineer needed',GRID:'Grid fault – no engineer needed',OFFLINE:'No data / offline',LOW_GEN:'Low generation',CLEANING:'Cleaning needed'};
 async function badge(){try{const c=await api('/api/alerts/count');const b=$('aBadge');if(c.open){b.style.display='';b.textContent=c.due?`${c.open} (${c.due} due)`:c.open;}else b.style.display='none';}catch(e){}}
@@ -188,9 +189,12 @@ function rCsv(){const cols=[['customer','Customer'],['phone','Phone'],['area','A
  const csv='﻿'+cols.map(c=>c[1]).join(',')+'\n'+RVIEW.map(x=>cols.map(([k])=>esc(k==='online'?(x.online===1?'Online':x.online===0?'Offline':''):k==='no_alerts'?(x.no_alerts?'Yes':''):x[k])).join(',')).join('\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`inverters-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
 // ---------- Inverter detail panel ----------
-function closeDev(){$('drawer').classList.remove('open');}
+let DPREV='rmsPage';
+function closeDev(){if($('devPage').style.display!=='block')return;flow3dStop();$('devPage').style.display='none';const b=document.querySelector(`header button[data-p="${DPREV}"]`)||document.querySelector('header button[data-p="rmsPage"]');show(b);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDev();});
-async function dev(id){const r=await api('/api/rms/devices/'+id+'/history');if(r.error)return alert(r.error);const d=r.device,[st,label]=rState(d);
+async function dev(id,prev){const r=await api('/api/rms/devices/'+id+'/history');if(r.error)return alert(r.error);const d=r.device,[st,label]=rState(d);
+ if($('devPage').style.display!=='block'){DPREV=prev||document.querySelector('header button.on')?.dataset.p||'rmsPage';['mapPage','genPage','rmsPage','alertPage','importPage','usersPage','docsPage'].forEach(p=>$(p).style.display='none');$('devPage').style.display='block';$('devPage').scrollTop=0;}
+ try{history.replaceState(null,'','#device/'+id);}catch(e){}
  $('dTitle').innerHTML=`<b>${d.customer||d.serial}</b><div class="sub">${[d.area,d.pincode,d.brand==='SOLARMAN'?'DEYE':d.brand,'SN '+d.serial].filter(Boolean).join(' · ')}</div>`;
  const days=r.days,kwh=days.map(x=>+x.kwh||0),avg=kwh.length?kwh.reduce((a,b)=>a+b,0)/kwh.length:0,best=Math.max(0,...kwh),month=kwh.reduce((a,b)=>a+b,0);
  // 30-day bar chart (bars = kWh, dots = nearby systems' median for the same size)
@@ -200,13 +204,14 @@ async function dev(id){const r=await api('/api/rms/devices/'+id+'/history');if(r
  const peers=days.map((x,i)=>x.peer_median&&d.kw?`<circle cx="${(pad+i*bw+bw/2).toFixed(1)}" cy="${(H-pad-(x.peer_median*d.kw)/mx*(H-pad-8)).toFixed(1)}" r="2.6" style="fill:var(--ink)"><title>Nearby median: ${(x.peer_median*d.kw).toFixed(1)} kWh</title></circle>`:'').join('');
  const ax=[0,.5,1].map(f=>`<text x="2" y="${(H-pad-f*(H-pad-8)+4).toFixed(1)}" font-size="9" fill="#7f9aa3" font-family="JetBrains Mono,monospace">${Math.round(mx*f)}</text><line x1="${pad}" x2="${W}" y1="${(H-pad-f*(H-pad-8)).toFixed(1)}" y2="${(H-pad-f*(H-pad-8)).toFixed(1)}" stroke="rgba(56,240,200,.08)"/>`).join('');
  const lbl=days.length?`<text x="${pad}" y="${H-8}" font-size="9" fill="#7f9aa3" font-family="JetBrains Mono,monospace">${days[0].day.slice(5)}</text><text x="${W-4}" y="${H-8}" text-anchor="end" font-size="9" fill="#7f9aa3" font-family="JetBrains Mono,monospace">${days[days.length-1].day.slice(5)}</text>`:'';
- $('dBody').innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill p-${st}">${label}</span>${d.no_alerts?'<span class="tag">Out of warranty</span>':''}${d.project_ext_id?`<span class="tag">${d.project_ext_id}</span>`:'<span class="tag warn">Not linked</span>'}
+ $('dBody').innerHTML=`<div class="dtop"><div class="dscene">${devFlow(d)}</div><div class="dside"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill p-${st}">${label}</span>${d.no_alerts?'<span class="tag">Out of warranty</span>':''}${d.project_ext_id?`<span class="tag">${d.project_ext_id}</span>`:'<span class="tag warn">Not linked</span>'}
   ${d.phone?`<a class="mini" style="text-decoration:none" href="tel:${d.phone}">📞 ${d.phone}</a><a class="mini" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/91${String(d.phone).slice(-10)}">WhatsApp</a>`:''}</div>
  <div class="kv"><div><b>${f2(d.kw,2)}</b><span>System kW</span></div><div><b>${f2(d.last_power_kw,2)}</b><span>Now kW</span></div><div><b>${f2(d.today_kwh)}</b><span>Today kWh</span></div>
   <div><b>${avg?avg.toFixed(1):'–'}</b><span>Avg kWh/day</span></div><div><b>${best?best.toFixed(1):'–'}</b><span>Best day</span></div><div><b>${month?Math.round(month):'–'}</b><span>Last 30 days</span></div></div>
  ${(r.flags||[]).length?`<h4>Suspicious – please check</h4>${r.flags.map(f=>`<div><span class="flag ${f.lvl}">${esc(f.t)}</span></div>`).join('')}`:'<h4>Checks</h4><p class="small">Nothing suspicious in the latest data ✓</p>'}
  ${(()=>{const t=days[days.length-1];return t&&(t.peak_kw||t.first_power_at)?`<p class="small">Today: peak <b>${f2(t.peak_kw,2)} kW</b>${t.peak_at?' at '+t.peak_at:''} · running ${t.first_power_at||'–'} → ${t.last_power_at||'–'}${t.temp_max!=null?' · max temp '+f2(t.temp_max)+' °C':''}${t.grid_v_min!=null?' · grid '+f2(t.grid_v_min)+'–'+f2(t.grid_v_max)+' V':''}</p>`:'';})()}
- <h4>Energy flow</h4>${devFlow(d)}
+ </div></div>
+ <h4>Latest values (volts, amps, MPPT, temperature)</h4>${devLatest(d)}
  <h4>Generation</h4><div id="dCharts"></div>
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="mini" onclick="rOne(${d.id},this)">↻ Refresh now</button><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=7">⬇ 5-min data (7 days)</a><a class="mini" style="text-decoration:none" href="/api/rms/devices/${d.id}/samples.csv?days=90">⬇ 90 days</a><button class="mini" onclick="rTest(${d.id})">Test now (raw reply)</button>${['admin','manager'].includes(ME.role)?`<button class="mini" onclick="rEdit(${d.id},'${d.project_ext_id||''}')">Link to project</button><button class="mini" onclick="warranty('${d.serial}',${!d.no_alerts}).then(()=>dev(${d.id}))">${d.no_alerts?'Alerts on':'Warranty off'}</button>`:''}</div>
  ${(r.months||[]).length?`<h4>Monthly & yearly generation</h4><div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><table class="pp">${r.months.map(m=>`<tr><td>${m.month}</td><td><b>${f2(m.kwh,0)} kWh</b></td><td class="sub">${m.days} days</td></tr>`).join('')}</table><table class="pp">${(r.years||[]).map(y=>`<tr><td>${y.year}</td><td><b>${f2(y.kwh/1000,2)} MWh</b></td></tr>`).join('')}</table></div>`:''}
@@ -214,7 +219,7 @@ async function dev(id){const r=await api('/api/rms/devices/'+id+'/history');if(r
   return `<details class="pmore"><summary>${t} – ${k.length} fields</summary><table class="pp">${k.map(n=>`<tr><td>${esc(n)}</td><td>${esc(typeof o[n]==='object'?JSON.stringify(o[n]):o[n])}</td></tr>`).join('')}</table></details>`;}).join('');
   return sec?`<h4>All data from the inverter cloud</h4>${sec}`:'';})()}
  <h4>Alert history</h4>${r.alerts.length?r.alerts.map(a=>`<div class="tgrp"><b style="color:${ATYPE[a.type]||'var(--ink)'}">${ANAME[a.type]||a.type}</b> <span class="pill ${a.status==='OPEN'?'p-bad':'p-ok'}">${a.status}</span><div class="sub">${a.message||''}</div><div class="sub">${new Date(a.opened_at).toLocaleString('en-IN')}${a.resolved_at?' → '+new Date(a.resolved_at).toLocaleString('en-IN')+' ('+(a.resolved_by||'')+')':''}${a.engineer?' · Engineer: '+a.engineer:''}</div></div>`).join(''):'<p class="small">No alerts so far 🎉</p>'}`;
- $('drawer').classList.add('open');devCharts(d);}
+ devCharts(d);flowInit(d);}
 // ---------- Data check (what arrived from ERP / Excel) ----------
 async function dataStatus(){const d=await api('/api/data-status');if(d.error){$('dataStatus').innerHTML='';return;}
  const card=(t,x)=>`<div class="gauge"><div><div class="gv">${x.n}</div><div class="gl">${t}</div><div class="sub" style="color:${x.n-x.located?'var(--amber)':'var(--ok)'}">${x.located||0} on map${x.n-x.located?` · ${x.n-x.located} no location`:''}</div></div></div>`;
@@ -293,8 +298,8 @@ function rBrandTable(){const fresh=x=>x.last_fetch&&Date.now()-new Date(x.last_f
   <p class="small" style="margin:6px 0 0">Click a company to open its page (all its inverters, checks and data). "Data coming" = data received in the last hour without an API error. Night time: inverters sleep, so "Online now" drops – that is normal.</p>`;}
 
 // ---------- Company page (click a company in the table) ----------
-function rOpenBrand(b){RB=b;RF='';try{history.replaceState(null,'','#rmsPage/'+b);}catch(e){}rDraw();$('rmsPage').scrollTop=0;}
-function rBack(){RB='';RF='';try{history.replaceState(null,'','#rmsPage');}catch(e){}rDraw();}
+function rOpenBrand(b){RB=b;RF='';$('rHideNo').checked=true;$('rSort').value='genhi';try{history.replaceState(null,'','#rmsPage/'+b);}catch(e){}rDraw();$('rmsPage').scrollTop=0;}
+function rBack(){RB='';RF='';$('rHideNo').checked=false;$('rSort').value='status';try{history.replaceState(null,'','#rmsPage');}catch(e){}rDraw();}
 function rCompanyMode(){const on=!!RB;$('rOverview').style.display=on?'none':'';$('rAdmin').style.display=on?'none':'';
  if(!on){$('rCompanyHead').innerHTML='';return;}const l=RDATA.filter(x=>x.brand===RB),b=(RBRANDS.find(x=>x.brand===RB)||{}),sus=l.filter(x=>(x.flags||[]).length).length;
  $('rCompanyHead').innerHTML=`<div class="chead"><button class="mini" onclick="rBack()">← All companies</button><h3>${BNAME[RB]||RB}</h3>${b.configured?'<span class="pill p-ok">connected</span>':'<span class="pill p-wait">key not set</span>'}
@@ -302,7 +307,7 @@ function rCompanyMode(){const on=!!RB;$('rOverview').style.display=on?'none':'';
   <span style="margin-left:auto">${b.configured&&b.can_import&&['admin','manager'].includes(ME.role)?`<button class="mini" onclick="discover('${RB}',this)">Import all plants now</button>`:''}${b.configured&&ME.role==='admin'?`<button class="mini" onclick="connTest('${RB}')">Test</button>`:''}<button class="mini" onclick="rRefresh()">↻ Refresh all</button></span></div>`;}
 
 // ---------- Energy flow picture: roof solar -> DB / busbar -> grid; home load unknown without CT ----------
-function devFlow(d){const p=+d.last_power_kw||0,on=p>0,st=rState(d)[1];let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}
+function devFlow2D(d){const p=+d.last_power_kw||0,on=p>0,st=rState(d)[1];let raw={};try{raw=JSON.parse(d.raw_live||'{}');}catch(e){}
  const exp=raw.actualExportPower!=null&&+raw.actualExportPower>0?+raw.actualExportPower:null; // only if the inverter has a CT / meter
  const anim=on?'class="flowline on"':'class="flowline"';
  return `<div class="flow"><svg viewBox="0 0 520 250" width="100%">
@@ -346,15 +351,15 @@ let DC={id:0,tab:'day',date:'',sel:null,data:null};
 async function devCharts(d){DC={id:d.id,tab:'day',date:new Date(Date.now()+5.5*36e5).toISOString().slice(0,10),month:new Date(Date.now()+5.5*36e5).toISOString().slice(0,7),sel:DC.sel||['power_kw'],data:null,dev:d};dcDraw();}
 async function dcDraw(){const el=$('dCharts');if(!el)return;const tabs=[['day','Day'],['month','Month'],['year','Year'],['total','Total']];
  const head=`<div class="dctabs">${tabs.map(([k,t])=>`<button class="mini ${DC.tab===k?'on':''}" onclick="DC.tab='${k}';dcDraw()">${t}</button>`).join('')}
-  ${DC.tab==='day'?`<input type="date" value="${DC.date}" onchange="DC.date=this.value;DC.data=null;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:DC.tab==='month'?`<input type="month" value="${DC.month}" onchange="DC.month=this.value;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:''}</div>`;
+  ${DC.tab==='day'?`<span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="mini" title="Previous day" onclick="dcDay(-1)">◀</button><input type="date" value="${DC.date}" min="${dcMin()}" max="${dcToday()}" onchange="DC.date=this.value;DC.data=null;dcDraw()" style="width:auto;margin:0;padding:4px 8px"><button class="mini" title="Next day" onclick="dcDay(1)" ${DC.date>=dcToday()?'disabled':''}>▶</button><button class="mini" onclick="DC.date=dcToday();DC.data=null;dcDraw()">Today</button></span>`:DC.tab==='month'?`<input type="month" value="${DC.month}" onchange="DC.month=this.value;dcDraw()" style="width:auto;margin:0 0 0 auto;padding:4px 8px">`:''}</div>`;
  if(DC.tab==='day'){if(!DC.data||DC.data.day!==DC.date){el.innerHTML=head+'<p class="small">Loading…</p>';DC.data=await api(`/api/rms/devices/${DC.id}/series?date=${DC.date}`);}
-  const D=DC.data,keys=D.keys.filter(k=>!k.constant);if(!D.points.length){el.innerHTML=head+'<p class="small">No 5-minute readings for this day.</p>';return;}
+  const D=DC.data,keys=D.keys.filter(k=>!k.constant||k.k==='power_kw'||k.k==='today_kwh');if(!D.points.length){el.innerHTML=head+'<p class="small">No 5-minute readings for this day (history is kept 90 days and started when this version was installed).</p>';return;}
+  const elec=keys.some(k=>sGroup(k.k)!=='Power & energy'&&sGroup(k.k)!=='Other');
   DC.sel=DC.sel.filter(k=>keys.some(x=>x.k===k));if(!DC.sel.length)DC.sel=[keys.find(x=>x.k==='power_kw')?.k||keys[0]?.k].filter(Boolean);
   const groups={};keys.forEach(k=>(groups[sGroup(k.k)]=groups[sGroup(k.k)]||[]).push(k));
   el.innerHTML=head+`<div class="chart" id="dcPlot">${dcLine(D.points,DC.sel)}</div><div id="dcTip" class="sub" style="min-height:18px"></div>
-   <div class="dcsel">${['Power & energy','MPPT / PV','Strings','Grid','Temperature','Other'].filter(g=>groups[g]).map(g=>`<div><div class="ar">${g}</div>${groups[g].map(k=>{const i=DC.sel.indexOf(k.k);return `<label><input type="checkbox" ${i>=0?'checked':''} onchange="dcToggle('${k.k}')"><span style="color:${i>=0?SCOL[i%SCOL.length]:'inherit'}">${SLAB[k.k]||k.k}</span> <span class="sub">${f2(k.min,1)}–${f2(k.max,1)}</span></label>`;}).join('')}</div>`).join('')}</div>`;
-  const svg=$('dcPlot').querySelector('svg');if(svg)svg.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*600,i=Math.max(0,Math.min(D.points.length-1,Math.round((x-40)/(560)*(D.points.length-1)))),pt=D.points[i];
-   $('dcTip').innerHTML=`<b>${pt.t}</b> · `+DC.sel.map((k,j)=>`<span style="color:${SCOL[j%SCOL.length]}">${SLAB[k]||k}: <b>${pt[k]??'–'}</b></span>`).join(' · ');const ln=svg.querySelector('#dcCur');if(ln){const X=40+i/(Math.max(1,D.points.length-1))*560;ln.setAttribute('x1',X);ln.setAttribute('x2',X);ln.style.display='';}});
+   ${elec?'':'<p class="small" style="color:var(--amber)">Voltage, current, MPPT and temperature appear for the hours the inverter was running – at night / when offline the company sends no live values. See "Latest values" above for the last full reading.</p>'}<div class="dcsel">${['Power & energy','MPPT / PV','Strings','Grid','Temperature','Other'].filter(g=>groups[g]).map(g=>`<div><div class="ar">${g}</div>${groups[g].map(k=>{const i=DC.sel.indexOf(k.k);return `<label><input type="checkbox" ${i>=0?'checked':''} onchange="dcToggle('${k.k}')"><span style="color:${i>=0?SCOL[i%SCOL.length]:'inherit'}">${SLAB[k.k]||k.k}</span> <span class="sub">${f2(k.min,1)}–${f2(k.max,1)}</span></label>`;}).join('')}</div>`).join('')}</div>`;
+  dcHover(D);
   return;}
  if(DC.tab==='month'){const r=await api(`/api/rms/devices/${DC.id}/month?m=${DC.month}`);el.innerHTML=head+dcBars(r.days.map(x=>({l:x.day.slice(8),v:+x.kwh||0})),'kWh per day');return;}
  const h=await api(`/api/rms/devices/${DC.id}/history`);
@@ -362,12 +367,116 @@ async function dcDraw(){const el=$('dCharts');if(!el)return;const tabs=[['day','
  el.innerHTML=head+dcBars((h.years||[]).slice().reverse().map(x=>({l:String(x.year),v:(+x.kwh||0)/1000})),'MWh per year');}
 function dcToggle(k){const i=DC.sel.indexOf(k);if(i>=0)DC.sel.splice(i,1);else DC.sel.push(k);dcDraw();}
 // each selected line is scaled to its own range (different units), the tooltip shows real values
-function dcLine(P,sel){const W=600,H=220,x0=40,w=560,y0=14,h=176,n=Math.max(1,P.length-1),X=i=>x0+i/n*w;
+function dcLine(P,sel){const W=600,H=220,x0=40,w=560,y0=14,h=176,n=Math.max(1,P.length-1),X=i=>x0+i/n*w;let ax0=null;
  const lines=sel.map((k,j)=>{const v=P.map(p=>p[k]).filter(x=>typeof x==='number');if(!v.length)return'';const mn=Math.min(0,...v),mx=Math.max(...v)||1,Y=x=>y0+h-(x-mn)/((mx-mn)||1)*h;
   const d=P.map((p,i)=>typeof p[k]==='number'?`${X(i).toFixed(1)},${Y(p[k]).toFixed(1)}`:null).filter(Boolean).join(' ');
-  return `<polyline points="${d}" fill="none" stroke="${SCOL[j%SCOL.length]}" stroke-width="2" stroke-linejoin="round"/>${j===0?`<polygon points="${x0},${y0+h} ${d} ${X(P.length-1)},${y0+h}" fill="${SCOL[0]}" opacity=".12"/>`:''}`;}).join('');
+  if(j===0)ax0=[mn,mx];return `<polyline data-k="${k}" points="${d}" fill="none" stroke="${SCOL[j%SCOL.length]}" stroke-width="2" stroke-linejoin="round"/>${j===0?`<polygon points="${x0},${y0+h} ${d} ${X(P.length-1)},${y0+h}" fill="${SCOL[0]}" opacity=".12"/>`:''}`;}).join('');
  const ticks=[0,.25,.5,.75,1].map(f=>{const i=Math.round(f*n);return `<text x="${X(i)}" y="${H-8}" text-anchor="middle" font-size="10" style="fill:var(--muted)">${P[i]?.t||''}</text>`;}).join('');
- return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="cursor:crosshair">${[0,.5,1].map(f=>`<line x1="${x0}" x2="${x0+w}" y1="${y0+h-f*h}" y2="${y0+h-f*h}" stroke="rgba(127,154,163,.18)"/>`).join('')}${lines}${ticks}<line id="dcCur" y1="${y0}" y2="${y0+h}" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/></svg>`;}
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="cursor:crosshair">${[0,.5,1].map(f=>`<line x1="${x0}" x2="${x0+w}" y1="${y0+h-f*h}" y2="${y0+h-f*h}" stroke="rgba(127,154,163,.18)"/>`).join('')}${lines}${ticks}${ax0?[0,.5,1].map(f=>`<text x="${x0-4}" y="${y0+h-f*h+3}" text-anchor="end" font-size="9" style="fill:${SCOL[0]}">${+(ax0[0]+(ax0[1]-ax0[0])*f).toFixed(ax0[1]<10?1:0)}</text>`).join(''):''}<line id="dcCur" y1="${y0}" y2="${y0+h}" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/></svg>`;}
 function dcBars(rows,unit){if(!rows.length)return '<p class="small">No data yet.</p>';const W=600,H=220,x0=40,w=556,y0=14,h=176,mx=Math.max(...rows.map(r=>r.v),1)*1.1,bw=w/rows.length;
  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" width="100%">${[0,.5,1].map(f=>`<line x1="${x0}" x2="${x0+w}" y1="${y0+h-f*h}" y2="${y0+h-f*h}" stroke="rgba(127,154,163,.18)"/><text x="4" y="${y0+h-f*h+4}" font-size="10" style="fill:var(--muted)">${f2(mx*f,0)}</text>`).join('')}
   ${rows.map((r,i)=>{const bh=r.v/mx*h;return `<rect x="${(x0+i*bw+bw*.15).toFixed(1)}" y="${(y0+h-bh).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="var(--neon)" opacity=".85"><title>${r.l}: ${f2(r.v,2)}</title></rect>${rows.length<=31?`<text x="${(x0+i*bw+bw/2).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="9" style="fill:var(--muted)">${r.l}</text>`:''}`;}).join('')}</svg><div class="sub">${unit} · total ${f2(rows.reduce((a,r)=>a+r.v,0),1)}</div></div>`;}
+
+// Hover box inside the chart: time, power at that moment, generated until then, and every ticked value
+function dcHover(D){const box=$('dcPlot'),svg=box&&box.querySelector('svg');if(!svg)return;const tip=document.createElement('div');tip.className='dctip';box.appendChild(tip);
+ const pick=e=>{const r=svg.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX),x=(cx-r.left)/r.width*600,n=D.points.length,i=Math.max(0,Math.min(n-1,Math.round((x-40)/560*(n-1))));return{i,r,cx};};
+ const move=e=>{const {i,r,cx}=pick(e),pt=D.points[i];if(!pt)return;const X=40+i/Math.max(1,D.points.length-1)*560,ln=svg.querySelector('#dcCur');if(ln){ln.setAttribute('x1',X);ln.setAttribute('x2',X);ln.style.display='';}
+  svg.querySelectorAll('.dcdot').forEach(c=>c.remove());DC.sel.forEach((k,j)=>{const y=svg.querySelector(`polyline[data-k="${k}"]`);if(!y)return;const pts=y.getAttribute('points').split(' ');const m=pts.find(p=>Math.abs(+p.split(',')[0]-X)<0.6);if(!m)return;
+   const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('class','dcdot');c.setAttribute('cx',m.split(',')[0]);c.setAttribute('cy',m.split(',')[1]);c.setAttribute('r',4);c.setAttribute('fill',SCOL[j%SCOL.length]);c.setAttribute('stroke','#fff');svg.appendChild(c);});
+  tip.innerHTML=`<div class="tt">${pt.t}</div><div><span>Power at this time</span><b>${f2(pt.power_kw,2)} kW</b></div><div><span>Generated until then</span><b>${f2(pt.today_kwh,2)} kWh</b></div>`+
+   DC.sel.filter(k=>k!=='power_kw'&&k!=='today_kwh').map((k,j)=>`<div><span style="color:${SCOL[(DC.sel.indexOf(k))%SCOL.length]}">${SLAB[k]||k}</span><b>${pt[k]??'–'}</b></div>`).join('');
+  tip.style.display='block';const bx=box.getBoundingClientRect();let left=cx-bx.left+14;if(left+tip.offsetWidth>bx.width)left=cx-bx.left-tip.offsetWidth-14;tip.style.left=Math.max(4,left)+'px';tip.style.top='10px';
+  $('dcTip').innerHTML='';};
+ svg.addEventListener('mousemove',move);svg.addEventListener('touchmove',move,{passive:true});svg.addEventListener('mouseleave',()=>{tip.style.display='none';svg.querySelectorAll('.dcdot').forEach(c=>c.remove());});}
+// ---------- Energy flow: realistic 3D scene (three.js) with a 2D fallback ----------
+const F3MODE=()=>{try{return localStorage.getItem('ef_flow')||'3d';}catch(e){return '3d';}};
+function devFlow(d){const m=F3MODE();return `<div class="flowwrap"><div class="flow3d" id="flow3d" style="display:${m==='3d'?'':'none'}"><div class="flowbar"><button class="mini" title="Show the scene at noon / at the real time" onclick="flowTime()">${F3T()==='day'?'🕒 Real time':'☀ Daylight view'}</button><button class="mini on">3D</button><button class="mini" onclick="flowMode('2d')">2D</button></div><div class="vig"></div><div id="f3labels"></div>
+ <div class="f3note">${+d.last_power_kw>0?'Live: '+f2(d.last_power_kw,2)+' kW from the roof.':'No solar power right now.'} No CT / meter on this system, so home load and grid flow are not known (?). Drag to rotate, scroll to zoom.</div></div>
+ <div id="flow2d" style="display:${m==='3d'?'none':''};position:relative"><div class="flowbar"><button class="mini" onclick="flowMode('3d')">3D</button><button class="mini on">2D</button></div>${devFlow2D(d)}</div></div>`;}
+let F3=null,F3DEV=null;
+const F3T=()=>{try{return localStorage.getItem('ef_flowt')||'now';}catch(e){return 'now';}};
+function flowTime(){try{localStorage.setItem('ef_flowt',F3T()==='day'?'now':'day');}catch(e){}const b=document.querySelector('#flow3d .flowbar .mini');if(b)b.textContent=F3T()==='day'?'🕒 Real time':'☀ Daylight view';if(F3DEV)flow3dStart(F3DEV);}
+function flowMode(m){try{localStorage.setItem('ef_flow',m);}catch(e){}if(!F3DEV)return;$('flow3d').style.display=m==='3d'?'':'none';$('flow2d').style.display=m==='3d'?'none':'';if(m==='3d')flow3dStart(F3DEV);else flow3dStop();}
+function flowInit(d){F3DEV=d;if(F3MODE()==='3d')flow3dStart(d);}
+function flow3dStop(){if(!F3)return;F3.stop=true;cancelAnimationFrame(F3.raf);try{F3.ro&&F3.ro.disconnect();F3.renderer.dispose();F3.renderer.forceContextLoss();F3.renderer.domElement.remove();}catch(e){}F3=null;const l=$('f3labels');if(l)l.innerHTML='';}
+async function flow3dStart(d){flow3dStop();const host=$('flow3d');if(!host)return;let T,OC,SkyC,EC,RP,UBP,OP;
+ try{T=await import('three');OC=(await import('three/addons/controls/OrbitControls.js')).OrbitControls;SkyC=(await import('three/addons/objects/Sky.js')).Sky;
+  EC=(await import('three/addons/postprocessing/EffectComposer.js')).EffectComposer;RP=(await import('three/addons/postprocessing/RenderPass.js')).RenderPass;
+  UBP=(await import('three/addons/postprocessing/UnrealBloomPass.js')).UnrealBloomPass;OP=(await import('three/addons/postprocessing/OutputPass.js')).OutputPass;}
+ catch(e){console.warn('3D load failed',e);flowMode('2d');return;}
+ if(!$('flow3d')||F3DEV!==d)return;
+ const W=host.clientWidth||800,H=host.clientHeight||480,power=+d.last_power_kw||0,on=power>0;
+ // time of day (India) -> sun height, colour grading, night
+ const t=new Date(Date.now()+5.5*36e5),dayView=F3T()==='day',hr=dayView?12.5:t.getUTCHours()+t.getUTCMinutes()/60,elev=65*Math.sin(Math.PI*(hr-6)/12),night=elev<-2,dusk=!night&&elev<12;
+ const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));renderer.setSize(W,H);
+ renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=night?0.9:dusk?0.6:0.62;renderer.outputColorSpace=T.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+ host.insertBefore(renderer.domElement,host.firstChild);
+ const scene=new T.Scene();scene.fog=new T.FogExp2(night?0x16233a:dusk?0xd9b48f:0xcfe0ec,night?0.012:0.006); // volumetric-looking haze
+ const cam=new T.PerspectiveCamera(38,W/H,0.1,2000);cam.position.set(12,7.5,15);
+ const ctl=new OC(cam,renderer.domElement);ctl.target.set(0,1.8,0);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=0.35;ctl.minDistance=8;ctl.maxDistance=28;ctl.maxPolarAngle=1.42;
+ // HDRI-like physical sky
+ const sky=new SkyC();sky.scale.setScalar(4500);scene.add(sky);const su=sky.material.uniforms;su.turbidity.value=night?2:dusk?8:2.5;su.rayleigh.value=night?0.3:dusk?3:2.2;su.mieCoefficient.value=0.005;su.mieDirectionalG.value=0.82;
+ const sun=new T.Vector3().setFromSphericalCoords(1,T.MathUtils.degToRad(90-Math.max(elev,-8)),T.MathUtils.degToRad(200-((hr-6)/12)*140));su.sunPosition.value.copy(sun);
+ if(night){const g=new T.BufferGeometry(),n=900,pos=new Float32Array(n*3);for(let i=0;i<n;i++){const v=new T.Vector3().setFromSphericalCoords(900,Math.acos(Math.random()*0.9),Math.random()*Math.PI*2);pos.set([v.x,Math.abs(v.y),v.z],i*3);}g.setAttribute('position',new T.BufferAttribute(pos,3));scene.add(new T.Points(g,new T.PointsMaterial({color:0xffffff,size:1.6,sizeAttenuation:false,fog:false})));}
+ // lights: sun (soft shadows ~ ambient occlusion under objects) + sky fill
+ scene.add(new T.HemisphereLight(night?0x5b77a8:0xcfe8ff,night?0x1a2230:0x5a6b45,night?1.1:0.75));
+ if(night){const pl=new T.PointLight(0xffc27a,6,9,1.6);pl.position.set(0,2.9,3.2);scene.add(pl);const moon=new T.Mesh(new T.SphereGeometry(14,24,24),new T.MeshBasicMaterial({color:0xf2f0e6,fog:false}));moon.position.set(-260,300,-700);scene.add(moon);}
+ const dl=new T.DirectionalLight(night?0xa9c4ff:dusk?0xffc18a:0xfff4e0,night?1.1:dusk?1.6:2.6);if(night)dl.position.set(-9,16,6);else dl.position.copy(sun.clone().multiplyScalar(30)).setY(Math.max(6,sun.y*30));dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);dl.shadow.camera.left=-14;dl.shadow.camera.right=14;dl.shadow.camera.top=14;dl.shadow.camera.bottom=-14;dl.shadow.bias=-0.0004;dl.shadow.radius=4;scene.add(dl);
+ const M=(c,o={})=>new T.MeshStandardMaterial({color:c,roughness:0.85,...o});const box=(w,h,dd,m,x,y,z)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,dd),m);b.position.set(x,y,z);b.castShadow=b.receiveShadow=true;scene.add(b);return b;};
+ // ground, lawn, path (roughness differences)
+ const ground=new T.Mesh(new T.CircleGeometry(60,64),M(night?0x34482c:0x5d7a3e,{roughness:0.97}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+ const path=new T.Mesh(new T.PlaneGeometry(1.6,9),M(0x9b958a,{roughness:0.6}));path.rotation.x=-Math.PI/2;path.position.set(0,0.01,6.2);path.receiveShadow=true;scene.add(path);
+ // house
+ box(6.4,0.35,5.2,M(0x8c877d),0,0.17,0);const wall=M(0xeee6d4,{roughness:0.8});box(6,3.2,4.8,wall,0,1.95,0);
+ box(1.1,2.1,0.08,M(0x6b3d24,{roughness:0.5}),0,1.4,2.42);
+ const winM=new T.MeshStandardMaterial({color:0x9fc4e0,roughness:0.08,metalness:0.6,emissive:night?0xffb35c:0x000000,emissiveIntensity:night?1.2:0});
+ [[-1.9,2.2],[1.9,2.2]].forEach(([x,y])=>{box(1.2,1,0.06,winM,x,y,2.42);box(1.36,0.08,0.12,M(0xffffff),x,y-0.56,2.44);});box(0.06,1,1.2,winM,3.02,2.2,0);
+ // roof (two slopes, clay red) – panels on the front slope
+ const roofM=M(0x8b3a2b,{roughness:0.7}),pitch=0.5,rw=3.05/Math.cos(pitch);
+ const r1=box(6.8,0.14,rw,roofM,0,3.55+Math.sin(pitch)*rw/2-0.02,1.32);r1.rotation.x=pitch;const r2=box(6.8,0.14,rw,roofM,0,3.55+Math.sin(pitch)*rw/2-0.02,-1.32);r2.rotation.x=-pitch;
+ // solar panels: dark glass with clearcoat shine + aluminium frames
+ const glass=new T.MeshPhysicalMaterial({color:0x0b2a66,metalness:0.25,roughness:0.12,clearcoat:1,clearcoatRoughness:0.04,reflectivity:0.6});const frame=M(0xc4ccd4,{metalness:0.9,roughness:0.3});
+ const panelGroup=new T.Group();scene.add(panelGroup);
+ for(let row=0;row<2;row++)for(let col=0;col<4;col++){const g=new T.Group();const f=new T.Mesh(new T.BoxGeometry(1.32,0.05,0.9),frame);const gl=new T.Mesh(new T.BoxGeometry(1.24,0.06,0.82),glass);gl.position.y=0.006;
+  // cell lines
+  for(let k=1;k<6;k++){const ln=new T.Mesh(new T.BoxGeometry(0.008,0.062,0.82),M(0x30487a,{roughness:0.4}));ln.position.set(-0.62+k*0.207,0.008,0);g.add(ln);}
+  g.add(f,gl);f.castShadow=gl.castShadow=true;g.position.set(-2.1+col*1.4,0,-0.55+row*0.98);panelGroup.add(g);}
+ scene.remove(panelGroup);r1.add(panelGroup);panelGroup.position.set(0,0.1,0);
+ // inverter + DB box on the side wall
+ const inv=box(0.55,0.75,0.2,M(0xf2f2f2,{roughness:0.4}),3.12,1.9,1.2);inv.rotation.y=Math.PI/2;const led=box(0.12,0.06,0.02,new T.MeshStandardMaterial({color:on?0x38f0c8:0xff5d6c,emissive:on?0x38f0c8:0xff5d6c,emissiveIntensity:2}),3.23,2.05,1.2);led.rotation.y=Math.PI/2;
+ const db=box(0.5,0.6,0.18,M(0x9aa3ab,{metalness:0.5,roughness:0.4}),3.12,1.6,-0.6);db.rotation.y=Math.PI/2;
+ // grid pole and overhead line
+ const pole=new T.Mesh(new T.CylinderGeometry(0.09,0.13,7,12),M(0x7a7f85,{roughness:0.6}));pole.position.set(9,3.5,-3);pole.castShadow=true;scene.add(pole);box(1.6,0.1,0.1,M(0x55595e),9,6.6,-3);
+ const tube=(pts,col,r=0.035,em=0)=>{const c=new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p)));const m=new T.Mesh(new T.TubeGeometry(c,120,r,8,false),new T.MeshStandardMaterial({color:col,roughness:0.5,emissive:col,emissiveIntensity:em}));m.castShadow=true;scene.add(m);return c;};
+ // DC cable: panels -> down the wall -> inverter -> DB
+ const dc=tube([[2.75,4.55,1.1],[3.0,4.1,1.6],[3.15,3.55,1.5],[3.2,2.6,1.2],[3.25,2.27,1.2],[3.25,1.53,1.2],[3.2,1.3,0.6],[3.22,1.6,-0.35]],0x1a1a1a,0.04);
+ // grid line (unknown flow without CT) and to-home line
+ const gridC=tube([[3.22,1.75,-0.85],[3.5,3.6,-1.2],[6.2,5.4,-2.4],[9,6.55,-3]],0xffb347,0.03,0.25);
+ // energy particles along the DC cable: count and speed follow the power (particle system)
+ const nP=on?Math.round(Math.min(70,8+power*12)):0,pm=new T.MeshBasicMaterial({color:0x7ffcf0}),pg=new T.SphereGeometry(0.055,8,8),parts=new T.InstancedMesh(pg,pm,Math.max(1,nP));parts.count=nP;scene.add(parts);
+ const off=[...Array(nP)].map((_,i)=>i/nP),speed=0.05+Math.min(power,8)*0.03,dummy=new T.Object3D();
+ // glow on the panels while generating
+ if(on){const glow=new T.PointLight(0x38f0c8,Math.min(6,power),6);glow.position.set(0,5.4,2.4);scene.add(glow);}
+ // post-processing: bloom (glow), tone-mapped output
+ const comp=new EC(renderer);comp.addPass(new RP(scene,cam));const bloom=new UBP(new T.Vector2(W,H),night?0.9:0.35,0.55,night?0.6:0.85);comp.addPass(bloom);comp.addPass(new OP());
+ // HTML labels that follow the 3D points
+ const L=$('f3labels');const lab=[[new T.Vector3(0,6.4,1.2),`<b>${f2(power,2)} kW</b><small>solar power now · today ${f2(d.today_kwh)} kWh</small>`,''],
+  [new T.Vector3(3.3,2.6,1.2),`Inverter<small>${rState(d)[1]}</small>`,''],[new T.Vector3(-1.9,1.2,2.6),`<b>? kW</b><small>home load (no CT)</small>`,'q'],[new T.Vector3(9,7.4,-3),`<b>?</b><small>to / from grid</small>`,'q']];
+ L.innerHTML=lab.map((x,i)=>`<div class="f3l ${x[2]}" id="f3l${i}">${x[1]}</div>`).join('');
+ const v=new T.Vector3();let last=performance.now();
+ const loop=now=>{if(!F3||F3.stop)return;const dt=Math.max(0,Math.min(0.05,(now-last)/1000));last=now;ctl.update();
+  for(let i=0;i<nP;i++){off[i]=((off[i]+dt*speed)%1+1)%1;dummy.position.copy(dc.getPointAt(off[i]));const s=0.7+0.5*Math.sin((off[i]*30)+now/200);dummy.scale.setScalar(s);dummy.updateMatrix();parts.setMatrixAt(i,dummy.matrix);}parts.instanceMatrix.needsUpdate=true;
+  comp.render();const w=host.clientWidth,h=host.clientHeight;lab.forEach((x,i)=>{v.copy(x[0]).project(cam);const el=document.getElementById('f3l'+i);if(!el)return;el.style.display=v.z<1?'':'none';el.style.left=((v.x+1)/2*w)+'px';el.style.top=((1-v.y)/2*h)+'px';});
+  F3.raf=requestAnimationFrame(loop);};
+ const ro=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h);comp.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();});ro.observe(host);
+ F3={renderer,ro,stop:false,raf:0};F3.raf=requestAnimationFrame(loop);}
+
+const dcToday=()=>new Date(Date.now()+5.5*36e5).toISOString().slice(0,10);
+const dcMin=()=>new Date(Date.now()+5.5*36e5-89*864e5).toISOString().slice(0,10);
+function dcDay(n){const d=new Date(DC.date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);const s=d.toISOString().slice(0,10);if(s>dcToday()||s<dcMin())return;DC.date=s;DC.data=null;dcDraw();}
+// Latest values table from the last full reading (MPPT / strings / grid / temperature …)
+function devLatest(d){let o={};try{o=JSON.parse(d.raw_live||'{}');}catch(e){}const L=(o.plant_data||o.inverter_live)?{...(o.plant_data||{}),...(o.inverter_live||{})}:o;
+ const ks=Object.keys(L).filter(k=>{const v=parseFloat(String(L[k]).replace('%',''));return isFinite(v)&&(SLAB[k]||/pv\d|vpv|ipv|st\d|grid|temp|iso|gfci|dci/i.test(k));});
+ if(!ks.length)return '<p class="small">No live electrical values received yet – they arrive while the inverter is running.</p>';
+ const g={};ks.forEach(k=>(g[sGroup(k)]=g[sGroup(k)]||[]).push(k));const at=o.createdOn||o.last_update_time||(d.last_fetch?new Date(d.last_fetch).toLocaleString('en-IN'):'');
+ return `<div class="sub" style="margin-bottom:6px">Last full reading: <b>${esc(at)}</b></div><div class="dcsel">${['MPPT / PV','Strings','Grid','Temperature','Power & energy','Other'].filter(x=>g[x]).map(x=>`<div><div class="ar">${x}</div><table class="pp">${g[x].map(k=>`<tr><td>${SLAB[k]||k}</td><td><b>${esc(L[k])}</b></td></tr>`).join('')}</table></div>`).join('')}</div>`;}

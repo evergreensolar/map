@@ -127,3 +127,11 @@ Route planner, Today board, Weekly planner and Area summary tabs were removed (c
 - RMS tab → click a company in the table → its own page: KPIs, all its inverters, filters (incl. "Suspicious"), search, Import / Test / Refresh. "← All companies" goes back; the page survives refresh (#rmsPage/PVBLINK).
 - Suspicious checks on each inverter's latest full data: inverter temperature ≥65 °C (≥75 high), grid voltage >250/260 V or <190 V, grid frequency outside 49.5–50.5 Hz, insulation <0.5 MΩ, MPPT or string current imbalance (one <60 % of the strongest), output power limited, inverter data older than 45 min, today's kWh/kW <60 % of other systems (after 1 pm).
 - rms_daily now also keeps peak kW and time, first/last power time, max inverter temperature, min/max grid voltage.
+
+## Inverter page (3D energy flow, hover details, day picker)
+- Clicking an inverter now opens its own page (`#device/<id>`, survives refresh, ← Back returns to the list).
+- **3D energy flow** (three.js, loaded from unpkg in the browser – nothing to install on the server): house, roof panels, inverter + DB on the wall, grid pole. Sky, sun and lights follow India time (night shows lit windows + moon). Glowing particles run down the DC cable – more and faster with more kW. Home load and grid stay "?" (no CT). Buttons: **☀ Daylight view / 🕒 Real time**, **3D / 2D** (2D = the old drawing, for slow phones).
+- **Latest values** table: last full reading of MPPT voltage/current, strings, grid V/Hz, temperature, insulation.
+- **Generation chart**: hover shows time, power at that moment, kWh generated until then, plus every ticked value; ◀ ▶ / Today buttons step through any of the last 90 days.
+- Company page: **Hide no data** (on by default) and **Highest generation first** with rank #1, #2 …
+- PVblink offline replies no longer overwrite the last full reading.

@@ -144,7 +144,7 @@ const connectors={
    try{d=await this.get(`/plant/s/live/${pid}/${logger}`);}
    catch(e){if(e.rate)throw e;const p=plantRow||(this.plants||[]).find(x=>String(x.id)===String(pid));
     // live data exists only while the plant is online -> fall back to the plant list row
-    if(p&&p.isOnline===false)return{power_kw:0,today_kwh:num(p.dailyProduction),total_kwh:null,online:false,alarm:null,raw:{plant:p,live_error:e.message}};throw e;}
+    if(p&&p.isOnline===false)return{power_kw:0,today_kwh:num(p.dailyProduction),total_kwh:null,online:false,alarm:null,keepLive:true,raw:{plant:p,live_error:e.message}};throw e;}
    let p=num(d.activePower??d.gridPower);if(p!=null&&p>100)p=p/1000; // W -> kW
    const state=String(d.workingState||'');let err=null;try{const e=typeof d.statusErrorMessage==='string'?JSON.parse(d.statusErrorMessage):d.statusErrorMessage;const v=Object.values(e||{});if(v.length)err=v.join(', ');}catch(_){}
    const row=plantRow||{};

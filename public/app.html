@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -153,6 +154,20 @@ table.bt tr.on td{background:rgba(56,240,200,.08)}table.bt td,table.bt th{white-
 @keyframes flow{to{stroke-dashoffset:-36}}
 .dctabs{display:flex;gap:6px;align-items:center;margin-bottom:6px}.dctabs .mini.on{border-color:var(--neon);background:rgba(56,240,200,.12)}
 .dcsel{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:6px}.dcsel label{display:flex;gap:6px;align-items:center;margin:3px 0;font-size:12px;color:var(--ink)}.dcsel input{width:auto;margin:0}
+/* Device page */
+#devPage .dhead{display:flex;align-items:center;justify-content:flex-start;gap:14px;margin-bottom:12px}#devPage #dTitle b{font:700 20px var(--head);letter-spacing:1px}
+.dtop{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);gap:16px;align-items:start}
+@media (max-width:1000px){.dtop{grid-template-columns:1fr}}
+.dscene{position:relative}
+.flow3d{position:relative;height:480px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#0b1622}
+.flow3d canvas{display:block;width:100%!important;height:100%!important;cursor:grab}
+.flow3d .vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.45))}
+.f3l{position:absolute;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;font:600 12px var(--sans);color:#fff;background:rgba(6,14,20,.72);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:4px 9px;backdrop-filter:blur(4px)}
+.f3l b{font:700 16px var(--mono);color:#38f0c8}.f3l.q b{color:#ffc34d}.f3l small{display:block;font-weight:400;opacity:.8;font-size:10.5px}
+.flowbar{position:absolute;top:10px;left:10px;z-index:3;display:flex;gap:4px}.flowbar .mini{background:rgba(6,14,20,.7);color:#fff}.flowbar .mini.on{border-color:#38f0c8;color:#38f0c8}
+.f3note{position:absolute;left:12px;bottom:10px;right:12px;font-size:11px;color:rgba(255,255,255,.75);pointer-events:none}
+#dcPlot{position:relative}.dctip{position:absolute;pointer-events:none;z-index:2;min-width:170px;background:rgba(6,14,20,.92);color:#fff;border:1px solid rgba(56,240,200,.4);border-radius:10px;padding:8px 10px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.4);display:none}
+.dctip .tt{font:700 13px var(--mono);color:#38f0c8;margin-bottom:4px}.dctip div{display:flex;justify-content:space-between;gap:12px}.dctip b{font-family:var(--mono)}
 /* AI core gauges */
 .core{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0 6px}
 .gauge{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 12px 12px;display:flex;align-items:center;gap:12px;box-shadow:var(--glow);overflow:hidden}
@@ -255,7 +270,7 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <div id="gmap" style="flex:1"></div></div>
 <div id="rmsPage" class="page"><div id="rOverview"><h3>Inverter remote monitoring</h3><div id="brandBox" class="small"></div>
 <h4 style="margin-top:14px">Inverters by company – click a company to open it</h4><div id="rBrands"></div></div><div id="rCompanyHead"></div><div id="rCore" class="core"></div><div id="rStats" class="chips"></div>
-<div class="toolbar"><input id="rFind" placeholder="Search customer, serial, city, phone…" oninput="rDraw()"><select id="rSort" onchange="rDraw()"><option value="status">Problems first</option><option value="gen">Lowest generation first</option><option value="name">Name A–Z</option><option value="kw">Biggest system first</option></select><button class="b g" onclick="rRefresh()">↻ Refresh now</button><button class="b g" onclick="rCsv()">⬇ CSV</button></div>
+<div class="toolbar"><input id="rFind" placeholder="Search customer, serial, city, phone…" oninput="rDraw()"><select id="rSort" onchange="rDraw()"><option value="status">Problems first</option><option value="genhi">Highest generation first</option><option value="gen">Lowest generation first</option><option value="name">Name A–Z</option><option value="kw">Biggest system first</option></select><label style="margin:0;display:flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" id="rHideNo" style="width:auto;margin:0" onchange="rDraw()"> Hide no data</label><button class="b g" onclick="rRefresh()">↻ Refresh now</button><button class="b g" onclick="rCsv()">⬇ CSV</button></div>
 <div id="rTbl"></div>
 <div id="rAdmin"><details id="unmapWrap" class="fold"><summary id="unmapSum">Auto-imported inverters</summary><div id="unmapBox"></div></details>
 <details class="fold"><summary>Link an inverter manually</summary><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
@@ -265,7 +280,7 @@ html[data-theme=light] header::after{opacity:.35}html[data-theme=light] #bgSt{co
 <div><label>Inverter serial *</label><input id="rSn"></div><div><label>Data logger serial</label><input id="rLog"></div><div><label>System kW</label><input id="rKw" type="number" style="width:80px"></div>
 <div><button class="b" onclick="rAdd()">Link</button></div></div></details>
 <details id="connWrap" class="fold"><summary>Inverter company connections (keys)</summary><div id="connBox"></div></details></div></div>
-<div id="drawer" class="drawer"><div class="dhead"><div id="dTitle"></div><button class="mini" onclick="closeDev()">✕ Close</button></div><div id="dBody"></div></div>
+<div id="devPage" class="page"><div class="dhead"><button class="mini" onclick="closeDev()">← Back</button><div id="dTitle"></div></div><div id="dBody"></div></div>
 <div id="alertPage" class="page"><h3>Inverter alerts &amp; follow-up</h3>
 <p class="small">Alerts open automatically from RMS data and close automatically when the inverter is normal again. Orange cards = question due (asked again every 24 hours until resolved).</p>
 <div class="toolbar"><select id="aStatus" onchange="alertsPage()"><option value="OPEN">Open alerts</option><option value="RESOLVED">Resolved</option></select><input id="aFind" placeholder="Search customer, serial, area, phone…" oninput="aDraw()"><button class="b g" onclick="api('/api/rms/evaluate',{method:'POST',body:'{}'}).then(alertsPage)">Run performance check now</button></div>

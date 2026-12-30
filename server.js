@@ -429,7 +429,7 @@ const zByIdCache={};async function unzipRaw(buf,dictId){if(!buf)return null;let 
 async function saveReading(d,r){d.offline_since=r.online===false?(d.offline_since||now()):null;const raw=r.raw?JSON.stringify(r.raw).slice(0,200000):null;
  let z=null,zid=null;if(raw){const zd=await zdict(d.brand,raw);if(zd){z=zlib.deflateRawSync(raw,{level:9,dictionary:zd.dict});zid=zd.id;}}
  await q('UPDATE rms_devices SET last_power_kw=?,today_kwh=?,total_kwh=COALESCE(?,total_kwh),online=?,last_fetch=?,last_error=?,fail_count=0,offline_since=?,raw_live=COALESCE(?,raw_live),inverter_sn=COALESCE(?,inverter_sn) WHERE id=?',
-  [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,raw,r.inverter_sn||null,d.id]);
+  [r.power_kw!=null?+(+r.power_kw).toFixed(3):null,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),now(),r.alarm?('ALARM: '+r.alarm).slice(0,300):null,d.offline_since,r.keepLive?null:raw,r.inverter_sn||null,d.id]); // keepLive: offline reply has no live fields – keep the last full reading
  await q('INSERT INTO rms_samples(serial,at,power_kw,today_kwh,total_kwh,online,state,raw_z,dict_id) VALUES(?,?,?,?,?,?,?,?,?)',[d.serial,now(),r.power_kw,r.today_kwh,r.total_kwh,r.online==null?null:(r.online?1:0),String(r.raw?.workingState||r.alarm||'').slice(0,200)||null,z,zid]);
  if(r.today_kwh!=null){const hm=new Date(Date.now()+5.5*36e5).toISOString().slice(11,16),pk=+r.power_kw>0?+r.power_kw:null,tc=rawNum(r.raw,T_KEYS),gv=rawNum(r.raw,GV_KEYS);
   await q(`INSERT INTO rms_daily(serial,day,kwh,peak_kw,peak_at,first_power_at,last_power_at,temp_max,grid_v_min,grid_v_max) VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE kwh=VALUES(kwh),
