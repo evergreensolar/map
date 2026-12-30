@@ -307,12 +307,13 @@ app.get('/api/rms/devices/:id/series',auth(),W(async(req,res)=>{const d=await on
     if(d.brand==='PVBLINK'){vp.push({t:m[1]+':'+m[2],power_kw:x.production!=null?+x.production:null,today_kwh:null});continue;}
     const w=parseFloat(x.pac??x.ppv??x.plant_power);vp.push({t:m[1]+':'+m[2],_w:isFinite(w)?w:null,today_kwh:parseFloat(x.eacToday??x.energyToday??x.eToday)||null,...flat(x)});}
    if(d.brand==='GROWATT'){const cap=+d.capacity_kw||0,mx=Math.max(0,...vp.map(p=>p._w||0)),f=mx>(cap?cap*1.5:100)?1/1000:1;vp.forEach(p=>{p.power_kw=p._w!=null?+(p._w*f).toFixed(3):null;delete p._w;delete p.plant_power;});} // W or kW: decided for the whole day
-   vp.sort((a,b)=>a.t<b.t?-1:1);vendor={brand:d.brand,records:l.length};VHIST[ck]={t:Date.now(),v:vendor,p:vp};pts.push(...vp);}catch(e){vendor={brand:d.brand,error:e.message};if(!e.rate)VHIST[ck]={t:Date.now()-(isToday?0:24*36e5-10*60e3),v:vendor,p:[]};}}}
- const vt=new Set(pts.map(p=>p.t));const local=[];for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
+   vp.sort((a,b)=>a.t<b.t?-1:1);vendor={brand:d.brand,records:l.length,notes:l.notes||[]};VHIST[ck]={t:Date.now(),v:vendor,p:vp};pts.push(...vp);}catch(e){vendor={brand:d.brand,error:e.message};if(!e.rate)VHIST[ck]={t:Date.now()-(isToday?0:24*36e5-10*60e3),v:vendor,p:[]};}}}
+ const vt=new Set(pts.map(p=>p.t)),tm=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};const local=[];for(const r of rows){let raw=r.raw_z?await unzipRaw(r.raw_z,r.dict_id):null;if(!raw&&r.raw)try{raw=JSON.parse(r.raw);}catch(e){}
   local.push({t:new Date(Date.parse(r.at)+5.5*36e5).toISOString().slice(11,16),power_kw:r.power_kw,today_kwh:r.today_kwh,...flat(raw)});}
  // keep vendor points where we have no reading; our own readings win (they carry more fields for PVblink)
  const lt=new Set(local.map(p=>p.t));for(let i=pts.length-1;i>=0;i--)if(lt.has(pts[i].t)&&d.brand==='PVBLINK')pts.splice(i,1);
- for(const p of local)if(d.brand!=='GROWATT'||!vt.has(p.t))pts.push(p);pts.sort((a,b)=>a.t<b.t?-1:a.t>b.t?1:0);
+ const near=t=>{const m=tm(t);let b=null,bd=6;for(const p of pts){const dd=Math.abs(tm(p.t)-m);if(dd<bd){bd=dd;b=p;}}return b;};
+ for(const p of local){const v=d.brand==='GROWATT'&&vendor&&!vendor.error?near(p.t):null;if(v){for(const [k,x] of Object.entries(p))if(v[k]==null&&k!=='t')v[k]=x;}else if(!(d.brand==='GROWATT'&&vt.has(p.t)))pts.push(p);}pts.sort((a,b)=>a.t<b.t?-1:a.t>b.t?1:0);
  const keys={};pts.forEach(p=>Object.entries(p).forEach(([k,v])=>{if(k==='t'||typeof v!=='number')return;const s=keys[k]||(keys[k]={min:v,max:v});s.min=Math.min(s.min,v);s.max=Math.max(s.max,v);}));
  res.json({day,vendor,points:pts,keys:Object.entries(keys).map(([k,s])=>({k,min:s.min,max:s.max,constant:s.min===s.max}))});}));
 // Daily bars of one month for one inverter

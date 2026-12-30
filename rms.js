@@ -56,7 +56,7 @@ const connectors={
    for(const ep of eps){let got=0;try{for(let page=1;page<=6;page++){const d=await this.get(`${ep}${encodeURIComponent(sn)}&start_date=${day}&end_date=${day}&page=${page}&perpage=100`);
       const l=this.list(d,'datas','data','list','tlx_data','inverter_data','max_data');l.forEach(r=>put(r,r.time||r.calendar?.time||r.lastUpdateTimeText||Object.values(r).find(v=>typeof v==='string'&&/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(v))));got+=l.length;if(l.length<100)break;}
      if(got)break;errs.push(ep.split('?')[0]+': empty');}catch(e){if(e.rate)throw e;errs.push(ep.split('?')[0]+': '+e.message);}}
-   const out=Object.values(byT).sort((a,b)=>a.time<b.time?-1:1);if(!out.length)throw new Error('Growatt sent no history for '+day+' ('+errs.join('; ').slice(0,300)+')');return out;},
+   const out=Object.values(byT).sort((a,b)=>a.time<b.time?-1:1);out.notes=errs;if(!out.length)throw new Error('Growatt sent no history for '+day+' ('+errs.join('; ').slice(0,300)+')');return out;},
   isLost(x){const v=x.lost;return v===true||v===1||v==='1'||String(v).toLowerCase()==='true';},
   // device-level live data by Growatt device type (1=inverter, 4=MAX, 7=MIN/MIC/TL-X); returns AC power in W or null
   async devPower(x){const sn=x.device_sn??x.deviceSn??x.sn;if(!sn)return null;const t=+x.type;
