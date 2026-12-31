@@ -142,16 +142,23 @@ const GLEG=[['#2e7d32','Good (≥3.5 kWh/kW today)'],['#9ccc65','Average'],['#fd
 function gColor(x){const a=x.alerts||'';if(/FAULT|OFFLINE/.test(a))return GLEG[6];if(/GRID/.test(a))return GLEG[5];if(/LOW_GEN/.test(a))return GLEG[3];if(/CLEANING/.test(a))return GLEG[4];
  if(x.today_kwh==null)return GLEG[7];const y=x.kw?x.today_kwh/x.kw:null;if(y==null)return GLEG[1];return y>=3.5?GLEG[0]:y>=2?GLEG[1]:GLEG[2];}
 async function genPage(){if(!GMAP){GMAP=L.map('gmap').setView([22.65,88.45],9);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(GMAP);
-  gLayer=L.markerClusterGroup({disableClusteringAtZoom:14});GMAP.addLayer(gLayer);$('gLeg').innerHTML=GLEG.map(([c,t])=>`<div class="leg"><span class="dot" style="background:${c}"></span>${t}</div>`).join('');}
+  gLayer=L.markerClusterGroup({disableClusteringAtZoom:14});GMAP.addLayer(gLayer);}
  setTimeout(()=>GMAP.invalidateSize(),60);GDATA=await api('/api/gen/map');genDraw(true);}
+let GCAT=-1;function gCat(i){GCAT=GCAT===i?-1:i;genDraw(true);}
 function genDraw(fit){const b=$('gBrand').value,f=$('gFilter').value,qq=$('gQ').value.toLowerCase();
- const l=GDATA.filter(x=>(!b||x.brand===b)&&(!f||(f==='ALERT'?!!x.alerts:f==='OK'?!x.alerts:!x.project_ext_id))&&(!qq||`${x.name||''} ${x.serial} ${x.city||''}`.toLowerCase().includes(qq)));
+ const l0=GDATA.filter(x=>(!b||x.brand===b)&&(!f||(f==='ALERT'?!!x.alerts:f==='OK'?!x.alerts:!x.project_ext_id))&&(!qq||`${x.name||''} ${x.serial} ${x.city||''}`.toLowerCase().includes(qq)));
+ // legend = filter: tap a status to show only those plants on the map and list them below
+ const cnt=GLEG.map(()=>0);l0.forEach(x=>cnt[GLEG.indexOf(gColor(x))]++);const l=GCAT<0?l0:l0.filter(x=>gColor(x)===GLEG[GCAT]);
+ $('gLeg').innerHTML=GLEG.map(([c,t],i)=>`<button class="gleg${GCAT===i?' on':''}${cnt[i]?'':' zero'}" onclick="gCat(${i})"><span class="dot" style="background:${c}"></span><span>${t}</span><b>${cnt[i]}</b></button>`).join('')+(GCAT>=0?`<button class="mini" style="margin-top:6px" onclick="gCat(${GCAT})">✕ Show all</button>`:'<div class="sub" style="margin-top:4px">Tap a status to see its plants</div>');
  gLayer.clearLayers();let kw=0,today=0,live=0,al=0,nl=0;const pts=[];
  l.forEach(x=>{kw+=+x.kw||0;today+=+x.today_kwh||0;live+=+x.last_power_kw||0;if(x.alerts)al++;const [c,t]=gColor(x);
   if(x.lat==null){nl++;return;}pts.push([x.lat,x.lng]);
   L.circleMarker([x.lat,x.lng],{radius:x.alerts?10:7,color:'#222',weight:1,fillColor:c,fillOpacity:.9}).bindPopup(`<b>${x.name||x.serial}</b>${x.project_ext_id?'':' <i style="color:#ef6c00">(not mapped)</i>'}<br>${x.brand==='SOLARMAN'?'DEYE':x.brand} · SN ${x.serial}<br>${x.kw?x.kw+' kW · ':''}Now ${x.last_power_kw??'-'} kW<br>Today ${x.today_kwh??'-'} kWh ${x.kw&&x.today_kwh!=null?'('+(x.today_kwh/x.kw).toFixed(2)+' kWh/kW)':''}<br>Lifetime ${x.total_kwh!=null?Math.round(x.total_kwh)+' kWh':'-'}<br>Status: <b style="color:${c}">${t}</b>${x.alerts?'<br>Open alerts: <b>'+x.alerts+'</b>':''}${x.no_alerts?'<br><i>Out of warranty – no alerts</i>':''}${x.phone?'<br>'+x.phone:''}<br><a href="#" onclick="dev(${x.id});return false">Open details »</a><br><small>${x.city||''} · updated ${x.last_fetch?new Date(x.last_fetch).toLocaleString('en-IN'):'-'}</small>`).addTo(gLayer);});
  $('gTot').innerHTML=`Systems: <b>${l.length}</b> · ${kw.toFixed(0)} kW<br>Live power: <b>${live.toFixed(1)} kW</b><br>Today: <b>${today.toFixed(0)} kWh</b>${kw?` (${(today/kw).toFixed(2)} kWh/kW)`:''}<br>With open alerts: <b style="color:#c62828">${al}</b>${nl?`<br><span style="color:#ef6c00">${nl} systems have no location yet</span>`:''}`;
- $('gList').innerHTML=l.filter(x=>x.alerts).slice(0,80).map(x=>`<div style="padding:4px 0;border-bottom:1px solid #ddd"><span style="color:${gColor(x)[0]}">●</span> ${x.name||x.serial} – ${x.alerts}</div>`).join('')||'No open alerts 🎉';
+ const yv=x=>x.kw&&x.today_kwh!=null?x.today_kwh/x.kw:null;
+ const rows=GCAT>=0?l.slice().sort((a,c)=>GCAT===0?(yv(c)??-1)-(yv(a)??-1):(yv(a)??99)-(yv(c)??99)):l.filter(x=>x.alerts);
+ $('gListH').textContent=GCAT>=0?`${GLEG[GCAT][1]} – ${rows.length} plants`:'Systems with open alerts';
+ $('gList').innerHTML=rows.slice(0,300).map(x=>`<div class="gl" onclick="dev(${x.id},'genPage')"><span style="color:${gColor(x)[0]}">●</span><div><b>${esc(x.name||x.serial)}</b><small>${x.city?esc(x.city)+' · ':''}${x.kw?x.kw+' kW':''}${x.alerts?' · '+esc(x.alerts):''}</small></div><span class="mono">${x.today_kwh!=null?f2(x.today_kwh,1)+' kWh':'–'}${yv(x)!=null?`<small>${yv(x).toFixed(2)}/kW</small>`:''}</span></div>`).join('')||(GCAT>=0?'No plants in this group':'No open alerts 🎉');
  if(fit&&pts.length)GMAP.fitBounds(L.latLngBounds(pts).pad(.1));}
 // ---------- Auto-imported inverters to map ----------
 async function unmapped(){const d=(await api('/api/rms/devices')).filter(x=>!x.project_ext_id);const canEdit=['admin','manager'].includes(ME.role);

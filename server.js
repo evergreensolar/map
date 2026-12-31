@@ -676,6 +676,6 @@ function setupApp(errMsg){const sa=express();sa.use(express.urlencoded({extended
   await q('REPLACE INTO users(name,username,password_hash,role,active) VALUES(?,?,?,?,1)',[name||u,u,bcrypt.hashSync(pw,10),'admin']);console.log('Admin created:',u);process.exit(0);}
  app.listen(PORT,()=>console.log('Evergreen Field Map running on port',PORT));
  // Built-in timer (default ON): keeps fetching data while the server runs, even if nobody has the app open. Hostinger cron is the backup.
- if(process.env.INTERNAL_SCHEDULER!=='0'){const tick=()=>runTick(false).catch(e=>console.error('tick',e.message));setTimeout(tick,60e3);setInterval(tick,5*60e3);
+ if(process.env.INTERNAL_SCHEDULER!=='0'){const tick=()=>runTick(false).catch(e=>console.error('tick',e.message));setTimeout(tick,8e3);setInterval(tick,5*60e3); // first fetch soon after the app wakes up
   const pvb=()=>pollPvblink().catch(e=>console.error('pvb',e.message));setTimeout(pvb,90e3);setInterval(pvb,5*60e3);}
 })().catch(e=>{console.error('Startup failed:',e.message);setupApp(e.message);});
