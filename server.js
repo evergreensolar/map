@@ -416,7 +416,7 @@ async function evalAlerts(d,r,err,fails){const hr=istHour(),daylight=hr>=9&&hr<=
 async function runPool(items,n,fn){let i=0,stop=false;const run=async()=>{while(!stop&&i<items.length){const it=items[i++];try{await fn(it);}catch(e){if(e&&e.rate)stop=true;}}};
  await Promise.all(Array.from({length:Math.max(1,Math.min(n,items.length))},run));return !stop;}
 // How many requests at the same time per company (Growatt blocks parallel callers, so 1)
-const CONC=b=>+(process.env[b+'_CONCURRENCY']||{GROWATT:1,PVBLINK:15,SOLARMAN:5,SUNGROW:5}[b]||3);
+const CONC=b=>+(process.env[b+'_CONCURRENCY']||{GROWATT:1,PVBLINK:6,SOLARMAN:5,SUNGROW:5}[b]||3);
 // Read a number from any vendor's raw data (PVblink live fields, Growatt plant data / inverter live data)
 function rawNum(raw,keys){if(!raw)return null;const o=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;if(!o)return null;
  const L=(o.plant_data||o.inverter_live)?{...(o.plant_data||{}),...(o.inverter_live||{})}:o;for(const k of keys){const v=parseFloat(L[k]);if(!isNaN(v))return v;}return null;}
@@ -482,7 +482,7 @@ let pvbRunning=false;
 async function pollPvblink(force=false){if(pvbRunning)return null;await loadSettings();if(!RMS.configured('PVBLINK'))return null;pvbRunning=true;const c=RMS.connectors.PVBLINK;let n=0,errs=0;
  try{const list=await c.listAll();const byPid={};list.forEach(p=>byPid[String(p.id??p.plantId)]=p);
   const t0=Date.now(),all=await q("SELECT * FROM rms_devices WHERE brand='PVBLINK'"),devs=all.filter(d=>dueNow(d,force,byPid[String(d.plant_id)]));
-  // all loggers at once (15 in flight, next starts as soon as one finishes)
+  // loggers in parallel (6 in flight by default – PVblink times out when asked too fast; PVBLINK_CONCURRENCY to change)
   const ok=await runPool(devs,CONC('PVBLINK'),async d=>{const row=byPid[String(d.plant_id)];
    if(row)await q('UPDATE rms_devices SET raw_plant=? WHERE id=?',[JSON.stringify(row).slice(0,60000),d.id]);
    try{const r=await c.fetchDevice(d.serial,d,row);await saveReading(d,r);n++;}

@@ -128,9 +128,10 @@ const connectors={
      :/password|credential|invalid|unauthor/i.test(m)||r.status===401?' → check Client ID, Client Secret and password.':'';
     throw new Error(`PVblink login failed (HTTP ${r.status}): ${m||'no message'}${hint}`);}
    tokens.PVBLINK={v:d.token,exp:Date.now()+((+d.expiration||43200)-300)*1000};return d.token;},
-  async get(path,retry=1){const tk=await this.token();let r;
-   try{r=await fetch(this.base()+path,{headers:{Authorization:tk,'Content-Type':'application/json'},signal:AbortSignal.timeout(25000)});} // raw token, no "Bearer" (as in the docs)
-   catch(e){throw new Error('PVblink: cannot reach server ('+(e.name==='TimeoutError'?'timeout':e.message)+')');}
+  async get(path,retry=1,tries=2){const tk=await this.token();let r;
+   try{r=await fetch(this.base()+path,{headers:{Authorization:tk,'Content-Type':'application/json'},signal:AbortSignal.timeout(30000)});} // raw token, no "Bearer" (as in the docs)
+   catch(e){if(tries>1){await sleep(3000+Math.random()*3000);return this.get(path,retry,tries-1);} // one more try after a short pause (PVblink is often slow for a moment)
+    throw new Error('PVblink: cannot reach server ('+(e.name==='TimeoutError'?'timeout after 2 tries':e.message)+')');}
    if(r.status===401&&retry>0){delete tokens.PVBLINK;return this.get(path,retry-1);}
    if(r.status===429){const e=new Error('PVblink: rate limit (HTTP 429) – will retry next round');e.rate=true;throw e;}
    const txt=await r.text();let j;try{j=JSON.parse(txt);}catch(e){throw new Error('PVblink: HTTP '+r.status+' '+txt.replace(/\s+/g,' ').slice(0,150));}
